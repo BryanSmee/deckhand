@@ -20,6 +20,7 @@ import { labelAdded, pullClosed } from "./auto-pickup.mjs";
 import { staleFor } from "./work.mjs";
 import { endPicks } from "./picks.mjs";
 import { closedAs } from "./titles.mjs";
+import { createNotices, mergedInto } from "./notices.mjs";
 
 // The `issues` actions a redelivery replays as the issue is now (replayIssue()).
 const ISSUE_REPLAYS = ["labeled", "unlabeled", "closed", "reopened"];
@@ -41,6 +42,8 @@ export function createDeliveries(ctx) {
 
   // Comments on their way to the queue: an orchestrator that stops saves them too.
   const admitting = new Set();
+  // The running sessions told of a merge into their default branch (notices.mjs).
+  const notices = createNotices(ctx);
 
   // A verified delivery edge passed on ({ id, event, payload, redelivered }, ../edge/http.mjs):
   // resolves once what it admitted is done (a comment queued, a review considered), so that the
@@ -236,6 +239,11 @@ export function createDeliveries(ctx) {
     if (event === "pull_request") admitted(ctx.reviews.pushed(event, payload));
     // A merged pull request: the follow-ups its reviews listed, filed as issues.
     if (event === "pull_request") admitted(ctx.reviews.closed(event, payload));
+    // Merged into the default branch: the repo's running work sessions are told (notices.mjs).
+    // Not waited for. A redelivery too (replay()): edge takes a delivery once, so it is the only
+    // copy that came, and the sessions started since the merge aren't told (notices.mjs).
+    const merge = mergedInto(config, event, payload);
+    if (merge) notices.merged(merge).catch((error) => log(`Notices: ${error.stack ?? error}`));
     // A GitHub Actions run that completed on a commit an auto-merge or a review waits on.
     if (event === "workflow_run") admitted(ctx.reviews.checksDone(event, payload));
     // The operator's checks first, so only comments that may run cost a config read.

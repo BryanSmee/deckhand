@@ -668,3 +668,29 @@ export function liveMessage(mode, text) {
   }
   return `New comment on this issue while you are working:\n\n${text}\n\nTake it into account from here on. ${reply}`;
 }
+
+// How many of a merged pull request's files a notice names (noticeMessage()): the rest counted.
+export const NOTICE_FILES = 30;
+
+// Deckhand's notice to a running session that pull requests merged into its repo's default
+// branch `base` (notices.mjs): not a comment, so nothing to answer. `merges`: each { number,
+// title, sha, files (its first names, null when GitHub didn't say), total (its files' count) }.
+export function noticeMessage(base, merges) {
+  // A title or file name (git allows newlines in them) on one line, within its quotes: none
+  // passes as a line or a sentence of Deckhand's.
+  const line = (text) => String(text).replace(/[\p{Cc}\u2028\u2029]+/gu, " ");
+  const quoted = (title) => JSON.stringify(line(title));
+  const changing = ({ files, total }) => {
+    if (!files?.length) return "";
+    const names = files.slice(0, NOTICE_FILES).map((f) => `\`${line(f).replaceAll("`", "'")}\``);
+    const count = Math.max(total ?? 0, files.length);
+    return `, changing ${names.join(", ")}${count > names.length ? ", …" : ""} (${count} file${count === 1 ? "" : "s"})`;
+  };
+  const name = (m) => `#${m.number} ${quoted(m.title)}${m.sha ? ` (${m.sha.slice(0, 7)})` : ""}`;
+  const [first] = merges;
+  const what =
+    merges.length === 1
+      ? `pull request ${name(first)} was just merged into \`${base}\`${changing(first)}.`
+      : `these pull requests were just merged into \`${base}\`:\n${merges.map((m) => `- ${name(m)}${changing(m)}`).join("\n")}`;
+  return `Notice from Deckhand, not a comment: ${what}\n\nIf your branch touches the same files or builds on what changed, rebase on \`origin/${base}\` before you push or mark your pull request ready. This is not a comment to answer: don't mention it in your final message unless it changed your work, and if you had already finished, give the same final answer again.`;
+}

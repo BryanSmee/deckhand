@@ -95,6 +95,26 @@ It is off without the key, and each conflict found is a run, so a bill.
   one try per pair, busy and needs-input tasks skipped, `deny_fix`) and says how many rebase runs it
   started. A pull request GitHub is still computing is checked a minute later, as above.
 
+## Merge notices
+
+When a pull request merges into the default branch, Deckhand tells the repository's running
+work sessions, so they rebase before they push instead of finding out at `gh pr ready` or from
+the conflict watcher. A short message from Deckhand, not a comment: the pull request's number,
+title and merge commit, and its changed files (the first 30, with their count). Nothing to
+answer: no 👀, and the comments waiting for the run stay as they are.
+
+- Only open sessions that may push (`push` among their capabilities; a machine's run, whose
+  pushes are its own, counts) of work runs (fix and conflict runs too) and of the repository's
+  own modes, whose agent takes messages mid-run (Claude Code). Never a read-only mode, nor
+  brainstorms, grooming, research, onboarding, inbox entries, discussions, reviews, analyses or
+  chats, nor the task of the merged pull request or of the issue it closes, nor a session that
+  started after the merge.
+- Several merges within the debounce pause (`DEBOUNCE_MS`) reach a session as one notice.
+- Best effort: a restart drops the notices not yet sent. A redelivered `closed` delivery tells
+  the sessions too. The run's log on the dashboard shows each one.
+- On by default; `notices: { merges: false }` turns them off, and so does a `.deckhand.yaml`
+  with errors.
+
 ## Projects
 
 Teams that track work on a GitHub project (v2) can have Deckhand move its issues there.

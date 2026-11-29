@@ -19,6 +19,8 @@ export const log = {
   "log.hoursMinutes": "{h} h {m} min",
   // The log copied or downloaded as text: a chat owner's message.
   "log.youSaid": "Vous : {text}",
+  // Deckhand's notice to a running session that a pull request merged (listener/notices.mjs).
+  "log.notice": "#{number} fusionnée dans {base} : {title}",
 
   // Log.tsx: its toolbar, the phone's search and action bars.
   "log.filterAll": "Tout",
@@ -71,6 +73,7 @@ export const log = {
   // Its items: the tags, a call or step that failed, one without output, their times' tooltips.
   "log.tagYou": "vous",
   "log.tagBuild": "build",
+  "log.tagMerge": "fusion",
   "log.noOutput": "(aucune sortie)",
   "log.failed": "échec",
   "log.timeDone": "Durée",

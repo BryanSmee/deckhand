@@ -394,6 +394,14 @@ function listenerEntries(e, agent, seen) {
     const text = `Stopped at ${time} UTC, silent for ${minutes(e.after)} min after its answer: the answer is posted`;
     return [{ kind: "meta", text, ...at }];
   }
+  // Deckhand's notice of merges into the default branch (notices.mjs), one entry per pull
+  // request; `text` for those that don't say it themselves (mcp.mjs), the dashboard does.
+  if (e.event === "notice") {
+    return (e.merges ?? []).map(({ number, title }) => {
+      const text = `Deckhand: #${number} merged into ${e.base}: ${title}`;
+      return { kind: "notice", number, title, base: e.base, text, ...at };
+    });
+  }
   // A chat's message (tasks.mjs deliver()): its owner's turn in the conversation. Those
   // written before #817 lack `chat`: the run's first line says it then (#850).
   if (e.event === "delivered" && (e.chat || seen.chat))

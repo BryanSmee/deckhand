@@ -632,24 +632,20 @@ export function ItemView({ item, isOpen, toggle }: ItemProps) {
           <Hl text={item.text} field={f(0)} />
         </p>
       );
+    // A chat owner's message, the listener's note, or Deckhand's notice to the session.
     case "message":
+    case "note": {
+      const notice = item.kind === "note" && item.notice;
+      const tag = item.kind === "message" ? t("log.tagYou") : notice ? t("log.tagMerge") : "›";
       return (
-        <div class={`${styles.line} ${styles.note}`} data-item={item.id}>
-          <span class={styles.tag}>{t("log.tagYou")}</span>
-          <span class={styles.text}>
+        <div class={`${styles.line} ${notice ? styles.notice : styles.note}`} data-item={item.id}>
+          <span class={styles.tag}>{tag}</span>
+          <span class={item.kind === "message" ? styles.text : undefined}>
             <Hl text={item.text} field={f(0)} />
           </span>
         </div>
       );
-    case "note":
-      return (
-        <div class={`${styles.line} ${styles.note}`} data-item={item.id}>
-          <span class={styles.tag}>›</span>
-          <span>
-            <Hl text={item.text} field={f(0)} />
-          </span>
-        </div>
-      );
+    }
     case "raw":
       return (
         <div class={`${styles.line} ${styles.muted}`} data-item={item.id}>

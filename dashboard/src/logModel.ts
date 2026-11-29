@@ -64,7 +64,8 @@ export type Item = { id: string } & (
   | { kind: "say"; text: string; at?: number }
   // A chat owner's message.
   | { kind: "message"; text: string; at?: number }
-  | { kind: "note"; text: string; at?: number }
+  // `notice`: Deckhand's to the session (a merge into the default branch), not the listener's.
+  | { kind: "note"; text: string; at?: number; notice?: boolean }
   | { kind: "raw"; text: string; at?: number }
   // `call`: the agent's id for it, which its outputs have too; `at`: when it came (ms).
   | {
@@ -215,7 +216,10 @@ function itemsOf(phase: Phase, entries: Entry[], calls: Calls): Item[] {
     } else if (e.kind === "text") out.push({ id: id(), kind: "say", ...timed(e) });
     else if (e.kind === "message") out.push({ id: id(), kind: "message", ...timed(e) });
     else if (e.kind === "meta") out.push({ id: id(), kind: "note", ...timed(e) });
-    else if (e.kind === "result") {
+    else if (e.kind === "notice") {
+      const text = t("log.notice", { number: e.number, base: e.base, title: e.title });
+      out.push({ id: id(), kind: "note", notice: true, ...timed({ ...e, text }) });
+    } else if (e.kind === "result") {
       for (const call of calls.byEntry.values()) if (!call.outputs.length) calls.ended.add(call);
       out.push({ id: id(), ...e, text: withoutMarker(e.text) });
     } else if (e.kind === "step") {
@@ -462,7 +466,7 @@ export function plainText(list: LogSection[], times = false): string {
           add(cachedLine(item.steps), at);
           break;
         case "note":
-          add(`› ${item.text}`, at);
+          add(`${item.notice ? `${t("log.tagMerge")}:` : "›"} ${item.text}`, at);
           break;
         case "message":
           add(t("log.youSaid", { text: item.text }), at);

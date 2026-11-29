@@ -17,6 +17,9 @@ export type Entry =
   // to it since.
   | { kind: "message"; text: string; at?: number }
   | { kind: "meta"; text: string; at?: number }
+  // Deckhand's notice to the session that a pull request merged into the default branch
+  // (listener/notices.mjs), one per pull request; `text`: the same in English.
+  | { kind: "notice"; number: number; title: string; base: string; text: string; at?: number }
   // Setup output; with `step`, the output of that image build step, without BuildKit's prefix.
   // Its `at`: the last time said in its run of plain lines (listener/runlog.mjs reader()).
   | { kind: "raw"; text: string; step?: number; at?: number }
