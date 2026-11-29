@@ -25,10 +25,13 @@
 //   "/stop" runs its wrap-up (`wrapUp`, that wrap-up's mode: brainstorms.mjs keeps its state).
 //   Its own mode is a wrap-up's, so the policies tell the two apart (`input.mode`).
 // - prompt: its instructions, in ../prompts/ (prompts.mjs).
+// - notices: its open sessions are told when a pull request merges into the repo's default
+//   branch (notices.mjs): the runs that build on the base and push. The repo's own modes are
+//   work's (noticed()).
 // Their names are reserved: a repo's `modes:` can't take them (repo-config.mjs). The
 // dashboard has a copy of the list (format.ts), checked by a test.
 export const MODES = {
-  work: { picked: true },
+  work: { picked: true, notices: true },
   brainstorm: {
     picked: true,
     volumes: "apart",
@@ -230,6 +233,12 @@ export function talkOf(mode) {
 // The wrap-up "/stop" runs for the conversation `mode` (a brainstorm's when unknown).
 export function wrapUpOf(mode) {
   return Object.keys(MODES).find((m) => MODES[m].wrapUp === mode) ?? "stop";
+}
+
+// Whether a session in `mode` is told of the merges into its repo's default branch (`notices`):
+// the repo's own modes are work runs, on the issue's volumes and branch.
+export function noticed(mode) {
+  return builtIn(mode)?.notices ?? !BUILT_IN.has(mode);
 }
 
 // What the dashboard shows a run or queued task as.

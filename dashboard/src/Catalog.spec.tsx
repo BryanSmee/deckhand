@@ -368,7 +368,7 @@ test.each([
     "its policies",
     "#/settings/repositories/acme/app/policies",
     "size.rego",
-    ["allow", "deny", "run", "fix", "link", "branch", "request", "review"],
+    ["allow", "deny", "run", "fix", "link", "branch", "request", "review", "merge"],
   ],
   // A capability's name.
   ["its capabilities", "#/settings/repositories/acme/app/capabilities", "work", ["setup"]],

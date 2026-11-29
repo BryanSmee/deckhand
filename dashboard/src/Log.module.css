@@ -524,3 +524,18 @@ mark.current {
     padding-left: 12px;
   }
 }
+
+/* Deckhand's notice to the session (a pull request merged into the default branch): a note
+   set apart from the delivered comments by its background, its tag in a merge's colour. */
+.notice {
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 12.5px;
+}
+
+.notice .tag {
+  color: var(--merged);
+  text-align: right;
+}

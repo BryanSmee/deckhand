@@ -13,6 +13,7 @@ import { list, normalize } from "./config.mjs";
 import { CONTEXT_DIR, parseContextRepos } from "./context-repos.mjs";
 import { parseMachines } from "./machines.mjs";
 import { parseReview, reviewText } from "./repo-config-review.mjs";
+import { NOTICES_KEY } from "./repo-config-notices.mjs";
 import { customMode, PICKED_MODES, RESERVED_MODES } from "./modes.mjs";
 import { FILES_DIR, SCREENSHOT_DIR } from "./runner/inbox.mjs";
 import { isMap, parseYaml } from "../lib/yaml.mjs";
@@ -42,17 +43,15 @@ export function projectName(value) {
   return m ? `${m[1].toLowerCase()}/${m[2]}` : null;
 }
 
-// The steps a `projects:` entry moves its issue at (projects.mjs): a work run starting on it,
-// its pull request turning ready, and merging.
+// The steps a `projects:` entry moves its issue at (projects.mjs): work starting, ready, merged.
 export const PROJECT_STEPS = ["start", "ready", "merged"];
 const PROJECT_KEYS = ["project", "field", ...PROJECT_STEPS];
 
 const MODE_KEYS = ["instructions", "session", "agent", "model", "effort", "speed"];
 
-// The listener's own modes (modes.mjs): a repo's `modes:` can't take these names.
-export { customMode, RESERVED_MODES };
-// The `review:` block's row, for the tests that read it here.
-export { reviewText };
+// The listener's own modes (modes.mjs), a repo's `modes:` can't take these names; the
+// `review:` block's row, for the tests that read it here.
+export { customMode, RESERVED_MODES, reviewText };
 
 // What a repo gets without a config file: the operator's settings as they are.
 export function defaultSettings(config) {
@@ -610,6 +609,7 @@ export const KEYS = {
         config.conflictCheckMinutes ? null : "the operator turned the conflict watcher off",
       ),
   },
+  notices: NOTICES_KEY,
   // An issue's open questions (the needs-input label) hold its work runs back (tasks.mjs). A
   // behaviour switch, not a permission: nothing to narrow.
   wait_for_answers: {

@@ -483,3 +483,19 @@ test("an older log, without times, shows none", () => {
   expect(document.querySelector("[title='How long it took']")).toBeNull();
   expect(screen.queryByTitle("Running for")).toBeNull();
 });
+
+// #1156: Deckhand's notice to the session that a pull request merged, apart from the comments.
+test("a merge notice shows as Deckhand's, styled apart from the listener's notes", () => {
+  const notice = { kind: "notice", number: 90, title: "Parser", base: "main" } as const;
+  show({}, [
+    { kind: "phase", phase: "work", at: 0 },
+    { kind: "meta", text: "Starting" },
+    { ...notice, text: "Deckhand: #90 merged into main: Parser" },
+  ]);
+  const line = screen.getByText("#90 merged into main: Parser").closest("[data-item]")!;
+  expect(line.className).toMatch(/notice/);
+  expect(within(line as HTMLElement).getByText("merge")).toBeTruthy();
+  const note = screen.getByText("Starting").closest("[data-item]")!;
+  expect(note.className).not.toMatch(/notice/);
+  expect(within(note as HTMLElement).getByText("›")).toBeTruthy();
+});
