@@ -55,6 +55,13 @@ test("a loop's lines: its round while it goes on, what it left once it ended blo
     "Review · round 2 of 3",
   );
   expect(loopLine({ review: loop({ loop: "checks" }) })).toBe("Review · waiting for checks");
+  const updated = (sha: string | null) => ({ base: "main", sha, count: 1 });
+  expect(loopLine({ review: loop({ loop: "checks", updated: updated("abc1234def") }) })).toBe(
+    "Review · updated with main (abc1234), waiting for checks",
+  );
+  expect(loopLine({ review: loop({ loop: "checks", updated: updated(null) }) })).toBe(
+    "Review · updating with main",
+  );
   expect(loopLine({ review: loop({ loop: "ci" }) })).toBe("Review · waiting for CI");
   expect(loopLine({ review: loop({ loop: "ci-fix" }) })).toBe("Review · fixing CI");
   // Both are on its way: not ready yet.

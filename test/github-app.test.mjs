@@ -538,6 +538,7 @@ test("a POST, a DELETE or a merge GitHub failed is never sent again; a PUT or PA
   }
   assert.equal(repeatable("HEAD", "/x"), true);
   assert.equal(repeatable("POST", "/graphql"), false);
+  assert.equal(repeatable("PUT", "/repos/org/repo/pulls/1/update-branch"), false);
 });
 
 test("GitHub's retry-after is waited for; a secondary rate limit doesn't count as a failed try", async () => {

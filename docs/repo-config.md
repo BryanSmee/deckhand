@@ -114,6 +114,7 @@ review:
   # merge_method: squash # squash (default) | merge | rebase
   # max_allowed_severity: low # low (default) | medium: the most severe finding a merge allows
   # merge_wait: 60 # minutes a merge waits for the GitHub Actions runs still going (0 to 1440)
+  # update_branch: true # a branch behind its base is updated (no conflict), its CI waited for
   # ci: wait # the review waits for the head commit's GitHub Actions runs; a failure starts a
   #          # CI fix run instead of a review (see CI before the review)
   # ci_wait: 30 # minutes it waits before it reviews anyway (0 to 1440)
@@ -184,6 +185,7 @@ projects:
 | `review.merge_method`                   | `squash`                                | how an auto-merge merges: `squash`, `merge` or `rebase`, one the repository allows                                                                                                   |
 | `review.max_allowed_severity`           | `low`                                   | the most severe finding a review in the fix loop or deciding an auto-merge may have: `low` or `medium` (see [Auto-merge](repo-config/reviews.md#auto-merge))                         |
 | `review.merge_wait`                     | `60`                                    | minutes an auto-merge waits for the GitHub Actions runs still going on the reviewed commit, `0` to `1440` (see [Auto-merge](repo-config/reviews.md#auto-merge))                      |
+| `review.update_branch`                  | `true`                                  | `false`: an auto-merge refuses a branch behind its base rather than update it (see [Behind its base](repo-config/reviews.md#behind-its-base))                                        |
 | `review.ci`                             | `false`                                 | `wait`: an automatic review waits for CI, and a failure starts a CI fix run instead (see CI before the review)                                                                       |
 | `review.ci_wait`                        | `30`                                    | minutes the review waits for the GitHub Actions runs still going before it starts anyway, `0` to `1440`                                                                              |
 | `review.ci_fix`                         | `1`                                     | CI fix runs per pull request, with `review.fix`, `0` to the operator's `MAX_FIX_ROUNDS` (see CI before the review)                                                                   |

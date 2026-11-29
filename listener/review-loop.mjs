@@ -74,7 +74,8 @@ export function reviewLoop(entry, step = null, { settling = null } = {}) {
   if (ci && !(last && last.head === ci.sha && last.at > (ci.at ?? 0))) {
     return { loop: "ci-failed", ...at };
   }
-  if (entry.waiting && !entry.mergeAt) return { loop: "checks", ...at };
+  if (entry.waiting && !entry.mergeAt)
+    return { loop: "checks", ...at, ...updatedOf(entry.waiting) };
   if (!last.blocking) return { loop: "clean", ...at };
   if (entry.unreviewedFix === fixes && last.round < fixes) {
     return { loop: "fixed", ...at, round: fixes };
@@ -82,6 +83,17 @@ export function reviewLoop(entry, step = null, { settling = null } = {}) {
   // The review of the last fix run is the last one: nothing more was started after it.
   const out = fixes >= rounds && last.round >= fixes;
   return { loop: out ? "rounds-out" : "stopped", ...at };
+}
+
+// An auto-merge's wait that updated its branch with its base (review-update.mjs), for the
+// dashboard's line: { updated: { base, sha, count } }, `sha` the head it made (null while GitHub
+// makes it).
+function updatedOf(waiting) {
+  const count = waiting.updates?.length ?? 0;
+  const base = waiting.updating?.base ?? waiting.updatedWith;
+  if (!base || (!count && !waiting.updating)) return {};
+  const sha = waiting.updating ? null : (waiting.updates.at(-1) ?? null);
+  return { updated: { base, sha, count: count + (waiting.updating ? 1 : 0) } };
 }
 
 // The loop of a task's pull request (`entry`, reviewed()) as reviewLoop() has it, from the

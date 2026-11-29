@@ -11,170 +11,22 @@ import { dryRunText, githubSamples } from "../listener/review-dry-run.mjs";
 import { reviewLoop } from "../listener/review-loop.mjs";
 import { mergeBlockers, mergeRefusal, trustedFile } from "../listener/review-merge.mjs";
 import { parseReview } from "../listener/review-parse.mjs";
-import { reviewEvent } from "../listener/review-post.mjs";
-import { createReviews } from "../listener/reviews.mjs";
 import { allowOnly, builtInPolicies } from "../policy-service/engine.mjs";
 import { opaBinary } from "../policy-service/opa.mjs";
+import { hasOpa, localService, policyEngine, policyEngineOf, tempDir } from "./helpers.mjs";
 import {
-  hasOpa,
-  localService,
-  policyEngine,
-  policyEngineOf,
-  tempDir,
-  testConfig,
-  fileMap,
-} from "./helpers.mjs";
-
-const config = { ...testConfig(), bot: "deckhand-app[bot]", needsInputLabel: "needs-input" };
-
-const CLEAN = "Reads well.\n\n- **low** `a.mjs:1`: a typo.\n\nRating: 9/10\nVerdict: approve";
-const MEDIUM = "- **medium** `a.mjs:1`: a missing test.\n\nRating: 7/10\nVerdict: comment";
-const HIGH = "- **high** `a.mjs:1`: a hole.\n\nRating: 4/10\nVerdict: request-changes";
-// The model's own "request changes", on low findings only.
-const LOW_CHANGES = "- **low** `a.mjs:1`: a typo.\n\nRating: 8/10\nVerdict: request-changes";
-
-const MERGE = "review:\n  on: ready\n  fix: true\n  merge: true\n";
-const FIX_ONLY = "review:\n  on: ready\n  fix: true\n";
-
-// Deckhand's own pull request #5, closing #12, at sha-1, as GitHub has it.
-const PR = {
-  number: 5,
-  title: "Add a thing",
-  state: "open",
-  draft: false,
-  body: "Closes #12",
-  labels: [],
-  html_url: "https://github.com/org/repo/pull/5",
-  user: { login: "deckhand-app[bot]", type: "Bot" },
-  head: { sha: "sha-1", repo: { full_name: "org/repo" } },
-  base: { ref: "main" },
-  mergeable_state: "clean",
-  changed_files: 1,
-};
-
-// A fake GitHub with a mergeable pull request; `over` changes what it answers: `pr` (or
-// `pulls`, successive answers), `info` (the repo), `files`, `runs` (Actions), `issueLabels`,
-// `merge` (the merge's status), `behind` (the commits `main` has that the head doesn't; a status
-// when GitHub can't compare them, `compareStatus`), `pullStatus` (GET of the pull request failing), `filesStatus`
-// (GET of its files failing), `filesFail` (the next reads of its files failing, a count).
-function fakeGitHub(over = {}) {
-  const calls = [];
-  const pulls = over.pulls ? [...over.pulls] : null;
-  const github = async (repo, method, path, body) => {
-    calls.push({ method, path, body });
-    const p = path.replace(/[?&]per_page=\d+&page=\d+$/, "");
-    if (method === "GET" && p === "/repos/org/repo/pulls/5" && over.pullStatus) {
-      return new Response("{}", { status: over.pullStatus });
-    }
-    if (method === "GET" && p === "/repos/org/repo/pulls/5") {
-      return Response.json({
-        ...PR,
-        ...(pulls ? (pulls.length > 1 ? pulls.shift() : pulls[0]) : over.pr),
-      });
-    }
-    if (method === "GET" && p === "/repos/org/repo") {
-      return Response.json({ private: true, allow_squash_merge: true, ...over.info });
-    }
-    if (method === "GET" && p === "/repos/org/repo/pulls/5/files" && over.filesStatus) {
-      return new Response("{}", { status: over.filesStatus });
-    }
-    if (method === "GET" && p === "/repos/org/repo/pulls/5/files" && over.filesFail > 0) {
-      over.filesFail--;
-      return new Response("{}", { status: 502 });
-    }
-    if (method === "GET" && p === "/repos/org/repo/pulls/5/files") {
-      return Response.json(over.files ?? [{ filename: "listener/x.mjs" }]);
-    }
-    if (method === "GET" && p.startsWith("/repos/org/repo/actions/runs?head_sha=")) {
-      if (over.runsStatus) return new Response("{}", { status: over.runsStatus });
-      const runs = over.runs ?? [{ name: "CI", status: "completed", conclusion: "success" }];
-      return Response.json({ workflow_runs: runs });
-    }
-    if (method === "GET" && /^\/repos\/org\/repo\/compare\/main\.\.\.[^/?]+\?per_page=1$/.test(p)) {
-      if (over.compareStatus) return new Response("{}", { status: over.compareStatus });
-      return Response.json({ status: "ahead", behind_by: over.behind ?? 0 });
-    }
-    if (method === "GET" && p === "/repos/org/repo/issues/12") {
-      return Response.json({ labels: over.issueLabels ?? [] });
-    }
-    if (method === "PUT" && p === "/repos/org/repo/pulls/5/merge") {
-      const status = over.merge ?? 200;
-      return Response.json(
-        { message: status === 409 ? "Head branch was modified" : "ok" },
-        { status },
-      );
-    }
-    return new Response("{}", { status: 404 });
-  };
-  return { github, calls };
-}
-
-// The reviewer in auto-merge mode: a temp reviews.json, a fake clock, queue and GitHub, the
-// repo's `yaml`, and its grant (`allowAutoMerge`).
-function setup(
-  t,
-  {
-    yaml = MERGE,
-    grant = true,
-    granted = {},
-    path,
-    busy = () => false,
-    policies,
-    runOf,
-    externalOf,
-    ...over
-  } = {},
-) {
-  let time = 1_800_000_000_000;
-  const advance = (ms) => (time += ms);
-  const accepted = [];
-  const replies = [];
-  const merged = [];
-  const decided = [];
-  const gh = fakeGitHub(over);
-  const read = parseRepoConfig(yaml, config);
-  const reviews = createReviews({
-    reviewed: fileMap(path ?? join(tempDir(t), "reviews.json")),
-    config,
-    repoSettings: async () => read,
-    accept: async (item) => accepted.push(item),
-    github: gh.github,
-    busy,
-    reply: async (repo, number, text) => replies.push({ number, text }),
-    grantOf: () => ({ allowAutoMerge: grant, ...granted }),
-    merged: (repo, pr) => merged.push(pr.number),
-    policies,
-    runOf,
-    externalOf,
-    decided: (repo, pr, entry) => decided.push({ repo, pr: pr.number, ...entry }),
-    sleep: async () => {},
-    now: () => (time += 1000),
-  });
-  const run = { repo: "org/repo", number: 5, base: "trunk", settings: read.settings, auto: true };
-  // As postReview() posts it: its event from the review, as parsed with its tolerance.
-  const posted = (message, pr = {}, allowed = "low") => {
-    const review = parseReview(message, { allowed });
-    return { event: reviewEvent(review), review, pr: { ...PR, ...pr } };
-  };
-  const settle = (message = CLEAN, extra = {}) =>
-    reviews.settle({ ...run, ...extra }, posted(message));
-  const merges = () => gh.calls.filter((c) => c.method === "PUT");
-  return {
-    reviews,
-    accepted,
-    replies,
-    merged,
-    decided,
-    calls: gh.calls,
-    settle,
-    merges,
-    posted,
-    run,
-    read,
-    over,
-    advance,
-  };
-}
+  CLEAN,
+  config,
+  fakeGitHub,
+  FIX_ONLY,
+  HIGH,
+  LOW_CHANGES,
+  MEDIUM,
+  MERGE,
+  NO_UPDATE,
+  PR,
+  setup,
+} from "./auto-merge-fakes.mjs";
 
 test("mergeBlockers: critical and high always, medium unless allowed, low never, blocking comments always", () => {
   const review = parseReview(`${HIGH}\n- **medium** b: x.\n- **low** c: y.`);
@@ -333,15 +185,15 @@ test("auto-merge: each gate refuses with a comment", async (t) => {
     [{ pr: { mergeable_state: "dirty" } }, /`mergeable_state: dirty`/],
     [{ pr: { mergeable_state: "behind" } }, /`mergeable_state: behind`/],
     [{ pr: { mergeable_state: "blocked" } }, /`mergeable_state: blocked`/],
-    // Behind its base with GitHub still saying `clean` (no branch protection, #778).
+    // Behind its base with GitHub still saying `clean` (no branch protection, #778), not updated.
     [
-      { behind: 3 },
+      { behind: 3, yaml: NO_UPDATE },
       /its branch is 3 commits behind `main`, which its checks didn't run with: update the branch\./,
     ],
-    [{ behind: 1 }, /its branch is 1 commit behind `main`/],
+    [{ behind: 1, yaml: NO_UPDATE }, /its branch is 1 commit behind `main`/],
     // At once, its checks still going: none finishing brings the base's commits in.
     [
-      { behind: 2, runs: [{ name: "CI", status: "in_progress", conclusion: null }] },
+      { behind: 2, yaml: NO_UPDATE, runs: [{ name: "CI", status: "in_progress" }] },
       /its branch is 2 commits behind `main`/,
     ],
     [{ compareStatus: 404 }, /it can't be compared with `main`/],

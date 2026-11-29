@@ -116,7 +116,8 @@ listener/     the modules edge and the orchestrator run (no entry point of its o
               external-runs.mjs), restart.mjs, reviews.mjs (the review loop, createReviews();
               reading, posting, merging, its texts, its state and its dry run in review-parse.mjs,
               review-post.mjs, review-merge.mjs, review-texts.mjs, review-loop.mjs and
-              review-dry-run.mjs, #1067; its order a workflow on `ready`, review-workflow.mjs,
+              review-dry-run.mjs, #1067; the merge's decision and its branch update in
+              review-decide.mjs and review-update.mjs, #1154; its order a workflow on `ready`, review-workflow.mjs,
               #1041), … (docs/contributing/architecture.md), runner/ (Docker and
               Kubernetes backends), agents/ (each agent's specifics: install, env, hosts, session,
               normalize(); the credentials' names, credentials.mjs)
