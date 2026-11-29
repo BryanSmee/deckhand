@@ -373,6 +373,11 @@ async function fakeGitHub(files = {}) {
       // The App's deliveries (redeliveries.mjs), as JSON, when the test sets them; none
       // otherwise.
       if (req.url.startsWith("/app/hook/deliveries?")) return res.end(files.deliveries ?? "[]");
+      // One of them, as pull mode reads it (edge/pull.mjs), keyed "delivery:<id>".
+      const delivery = /^\/app\/hook\/deliveries\/(\d+)$/.exec(req.url);
+      if (req.method === "GET" && delivery && files[`delivery:${delivery[1]}`]) {
+        return res.end(files[`delivery:${delivery[1]}`]);
+      }
       // A listener that restarted looks the installation up instead of reading it from a
       // delivery.
       if (req.url === "/repos/org/repo/installation") return res.end(JSON.stringify({ id: 7 }));
