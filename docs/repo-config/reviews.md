@@ -511,6 +511,9 @@ refuses as a push after the review always does. Every gate is then asked again o
 (the files Deckhand trusts with the settings read again, `mergeable_state`, the policies), and its
 Actions runs are waited for as above, `merge_wait` counting again from the update.
 
+- Only a repository whose CI is GitHub Actions alone is updated. Another App's check runs or a
+  commit status on the reviewed commit (CircleCI, Buildkite, a bot's status) refuse as before:
+  they start a moment after the update, and Deckhand could merge the new head before they ran.
 - GitHub refusing the update (a conflict it found, a base that changed workflow files the App
   can't write) refuses the merge with its reason. A pull request GitHub already calls `dirty` is
   left to the [conflict watcher](issues.md#conflicts), as before.

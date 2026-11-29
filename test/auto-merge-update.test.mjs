@@ -133,6 +133,28 @@ test("update: only for a branch it would merge: a failed run or deny_merge on th
   );
 });
 
+test("update: only for CI that is GitHub Actions alone: another App's check or a status refuses as before", async (t) => {
+  const cases = [
+    [{ checks: [{ name: "circleci", app: { slug: "circleci" } }] }, /\(`circleci`\)/],
+    [{ statuses: [{ context: "buildkite/app", state: "success" }] }, /\(`buildkite\/app`\)/],
+  ];
+  for (const [over, names] of cases) {
+    const s = setup(t, { behind: 1, update: {}, runs: [], ...over });
+    assert.equal(await s.settle(), null);
+    assert.equal(s.updates().length + s.merges().length, 0);
+    assert.match(s.replies[0].text, /its CI isn't GitHub Actions alone/);
+    assert.match(s.replies[0].text, names);
+  }
+  // GitHub Actions' own check runs are its runs': updated.
+  const actions = setup(t, {
+    behind: 1,
+    update: {},
+    checks: [{ name: "test", app: { slug: "github-actions" } }],
+  });
+  await actions.settle();
+  assert.equal(actions.updates().length, 1);
+});
+
 test("startUpdate: the old head's runs unreadable, the new head's are waited for; the gate's files reused", async () => {
   const calls = [];
   const github = async (repo, method, path) => {

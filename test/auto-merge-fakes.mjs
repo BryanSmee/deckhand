@@ -116,6 +116,13 @@ export function fakeGitHub(over = {}) {
       const behind = updated ? (update.behind?.[sha] ?? 0) : (over.behind ?? 0);
       return Response.json({ status: "ahead", behind_by: behind });
     }
+    // The head's check runs and statuses: none unless `checks` or `statuses` (their lists).
+    if (method === "GET" && /^\/repos\/org\/repo\/commits\/[^/]+\/check-runs\?/.test(p)) {
+      return Response.json({ check_runs: over.checks ?? [] });
+    }
+    if (method === "GET" && /^\/repos\/org\/repo\/commits\/[^/]+\/status\?/.test(p)) {
+      return Response.json({ statuses: over.statuses ?? [] });
+    }
     if (method === "GET" && p === "/repos/org/repo/issues/12") {
       return Response.json({ labels: over.issueLabels ?? [] });
     }

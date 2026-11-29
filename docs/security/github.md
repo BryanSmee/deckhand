@@ -821,9 +821,14 @@ branch, the last check of everything above. With it on:
   for its checks (`review.merge_wait`) is decided again when a `workflow_run` delivery says
   one completed, but that delivery only says when to ask: the gates are all read again, and a
   push meanwhile still refuses it. A branch behind its base is updated by the orchestrator
-  (`review.update_branch`): GitHub's merge of the base, from the reviewed commit, accepted
-  only as that merge (its two parents, the same files changed), at most 3 times, its CI and every
-  gate read again on the new head.
+  (`review.update_branch`): GitHub's merge of the base, from the reviewed commit, at most 3
+  times, its CI and every gate read again on the new head. The new head is checked by its shape,
+  not its contents: two parents (the reviewed head, a commit of the base) and the same names of
+  changed files. A merge commit someone with push access made by hand with that shape, pushed in
+  the moment between Deckhand's request and GitHub's update, would pass; the busy-task gate
+  refuses while a run of the task is going. Only a repository whose CI is GitHub Actions alone is
+  updated: another App's check or a commit status, which starts a moment after the update, could
+  not be waited for.
 - **No loop**: `review.fix`'s fix runs and one review after each at most (bounded by the
   operator's `MAX_FIX_ROUNDS`), one merge decision per pull request (the store's `reviews`). Every refusal is a comment on the pull request, every merge too,
   and the dashboard marks each auto-merged task "Merged by Deckhand", so they can be found and

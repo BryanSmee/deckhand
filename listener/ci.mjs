@@ -9,7 +9,7 @@ import { rateLimited } from "./github.mjs";
 // a CI fix run.
 export const PASSED = new Set(["success", "skipped", "neutral"]);
 // GitHub Actions' own App: its check runs are its jobs, which the Actions runs already decide.
-const ACTIONS_APP = "github-actions";
+export const ACTIONS_APP = "github-actions";
 
 // A commit's CI → { state, failed, going }: `failed` when one completed with any other
 // conclusion (even while others go on), else `running` while one hasn't completed, else

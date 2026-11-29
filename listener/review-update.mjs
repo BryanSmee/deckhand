@@ -7,7 +7,7 @@
 // it updated and a commit of the base, and the same files changed. Its CI is then waited for as
 // any merge's (review-decide.mjs), at most MAX_UPDATES times per pull request.
 import { createHash } from "node:crypto";
-import { countedRuns } from "./ci.mjs";
+import { ACTIONS_APP, countedRuns } from "./ci.mjs";
 import { getJson, paginate } from "./github.mjs";
 import { actionsRuns, MERGEABLE_WAIT_MS } from "./review-merge.mjs";
 import { short } from "./review-texts.mjs";
@@ -40,8 +40,23 @@ function digestOf(files) {
 // it (a conflict, `rebase`: the conflict watcher's run). `runs`: the Actions runs `sha` had, so
 // the new head's are waited for (mergeRefusal()'s `expectRuns`); unreadable, they are too, rather
 // than a head merged before its CI starts. `files`: its changed files as mergeRefusal() just read
-// them, else read here.
+// them, else read here. Only for CI that is GitHub Actions alone (otherCi()): another App's
+// check run or a commit status starts a moment after the update, and the new head, `clean`
+// until then, would be merged before it ran.
 export async function startUpdate(github, { repo, number, sha, base, files = null }) {
+  const others = await otherCi(github, repo, sha);
+  const behind = `its branch is behind \`${base}\``;
+  if (!others) {
+    return {
+      why: `${behind}, and its checks other than GitHub Actions can't be read to wait for them on an update: update the branch`,
+    };
+  }
+  if (others.length) {
+    const names = others.slice(0, 5).map((n) => `\`${n}\``);
+    return {
+      why: `${behind}, and its CI isn't GitHub Actions alone (${names.join(", ")}), which Deckhand can't wait for on an update: update the branch`,
+    };
+  }
   const digest = files ? digestOf(files) : await filesDigest(github, repo, number);
   const read = await actionsRuns(github, repo, sha);
   const runs = read.ok ? countedRuns(read.runs).length : 1;
@@ -63,6 +78,28 @@ export async function startUpdate(github, { repo, number, sha, base, files = nul
     };
   }
   return { updating: { from: sha, base, files: digest, runs } };
+}
+
+// The names of commit `sha`'s check runs that aren't GitHub Actions' and of its commit statuses
+// (the first page of each), or null when GitHub doesn't list them.
+async function otherCi(github, repo, sha) {
+  const at = encodeURIComponent(sha);
+  const checks = await getJson(
+    github,
+    repo,
+    `/repos/${repo}/commits/${at}/check-runs?per_page=100`,
+    [403, 404, 422],
+  );
+  const status = await getJson(
+    github,
+    repo,
+    `/repos/${repo}/commits/${at}/status?per_page=100`,
+    [403, 404, 422],
+  );
+  if (!checks || !status) return null;
+  const apps = (checks.check_runs ?? []).filter((c) => c.app?.slug !== ACTIONS_APP);
+  const names = [...apps.map((c) => c.name), ...(status.statuses ?? []).map((s) => s.context)];
+  return [...new Set(names.map((n) => n ?? "?"))];
 }
 
 // The pull request's head once GitHub made the update `updating` asked for (startUpdate()) →
