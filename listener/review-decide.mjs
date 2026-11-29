@@ -94,7 +94,7 @@ export function createMergeDecision(ctx) {
   // `updates`, `expectRuns`, `updating`). Only Actions runs still going (mergeRefusal()'s
   // `pending`): kept waiting in its entry instead, mergeAt cleared, decided again when a run
   // completes (checksDone()) or by tick(), until `review.merge_wait` minutes after `since`. A
-  // branch behind its base only: updated (update()), then waited for the same way. `again`: a
+  // branch behind its base only: updated (startUpdate()), then waited for the same way. `again`: a
   // decision after waiting (recheck()), with `waiting` still saved until it decides, so a
   // listener stopped meanwhile asks again: a pull request closed or merged since is dropped
   // quietly, and GitHub failing to answer waits for the next try.
