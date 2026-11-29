@@ -41,7 +41,8 @@ export function mergedInto(config, event, p) {
 export function createNotices(ctx) {
   const { config, log } = ctx;
   // Run id → { task, live, base, merges, timer }: the notice waiting its pause, so a burst of
-  // merges (a merge queue, auto-merges) reaches each run as one.
+  // merges (a merge queue, auto-merges) reaches each run as one, those whose reads (settings,
+  // files) end within the pause: a later one is a notice of its own (best effort).
   const waiting = new Map();
 
   // The sessions a merge in `repo` at `at` (ms, null: unknown) is told to: open, of a mode that
