@@ -180,7 +180,8 @@ export function createMergeDecision(ctx) {
         if (updates >= MAX_UPDATES) {
           return final(`its base kept moving (${MAX_UPDATES} updates): ${gate.why}`);
         }
-        const started = await startUpdate(github, { repo, number, sha, base: gate.base });
+        const { base, files } = gate;
+        const started = await startUpdate(github, { repo, number, sha, base, files });
         if (started.why) return final(started.why, started.rebase);
         // `review.merge_wait` counts again from here: the new head's CI only starts now.
         waiting = { ...waiting, since: now(), updating: started.updating };

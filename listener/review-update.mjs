@@ -24,6 +24,11 @@ async function filesDigest(github, repo, number) {
     (path) => github(repo, "GET", path),
     `/repos/${repo}/pulls/${number}/files`,
   );
+  return digestOf(files);
+}
+
+// filesDigest() of a list GitHub gave already (`…/pulls/{n}/files`).
+function digestOf(files) {
   const names = [...new Set(files.flatMap((f) => [f.filename, f.previous_filename]))]
     .filter(Boolean)
     .sort();
@@ -33,11 +38,13 @@ async function filesDigest(github, repo, number) {
 // The update of pull request `number`'s branch at `sha` with `base` (its ref), asked of GitHub →
 // { updating: { from, base, files, runs } } to wait for, or { why, rebase } when GitHub refuses
 // it (a conflict, `rebase`: the conflict watcher's run). `runs`: the Actions runs `sha` had, so
-// the new head's are waited for (mergeRefusal()'s `expectRuns`).
-export async function startUpdate(github, { repo, number, sha, base }) {
-  const files = await filesDigest(github, repo, number);
+// the new head's are waited for (mergeRefusal()'s `expectRuns`); unreadable, they are too, rather
+// than a head merged before its CI starts. `files`: its changed files as mergeRefusal() just read
+// them, else read here.
+export async function startUpdate(github, { repo, number, sha, base, files = null }) {
+  const digest = files ? digestOf(files) : await filesDigest(github, repo, number);
   const read = await actionsRuns(github, repo, sha);
-  const runs = read.ok ? countedRuns(read.runs).length : 0;
+  const runs = read.ok ? countedRuns(read.runs).length : 1;
   const res = await github(
     repo,
     "PUT",
@@ -55,7 +62,7 @@ export async function startUpdate(github, { repo, number, sha, base }) {
       rebase: res.status === 422 && /conflict/i.test(said?.message ?? ""),
     };
   }
-  return { updating: { from: sha, base, files, runs } };
+  return { updating: { from: sha, base, files: digest, runs } };
 }
 
 // The pull request's head once GitHub made the update `updating` asked for (startUpdate()) →

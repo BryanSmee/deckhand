@@ -9,7 +9,8 @@ import { parseRepoConfig } from "../listener/repo-config.mjs";
 import { reviewLoop } from "../listener/review-loop.mjs";
 import { mergeInput } from "../listener/review-merge.mjs";
 import { mergedText } from "../listener/review-texts.mjs";
-import { tempDir } from "./helpers.mjs";
+import { startUpdate } from "../listener/review-update.mjs";
+import { policyEngine, tempDir } from "./helpers.mjs";
 import { config, MERGE, PR, setup } from "./auto-merge-fakes.mjs";
 
 const GOING = [{ name: "CI", status: "in_progress", conclusion: null }];
@@ -95,6 +96,44 @@ test("update: its CI failing, or not done in review.merge_wait from the update, 
   await none.settle();
   assert.equal(none.merges().length + none.replies.length, 0);
   assert.equal(entryOf(none).waiting.expectRuns, true);
+});
+
+test("update: only for a branch it would merge: a failed run or deny_merge on the reviewed head refuses without one", async (t) => {
+  const failed = setup(t, { behind: 1, update: {}, runs: FAILED });
+  assert.equal(await failed.settle(), null);
+  assert.equal(failed.updates().length, 0);
+  assert.match(failed.replies[0].text, /GitHub Actions runs on sha-1 failed: CI \(failure\)/);
+  const policy = policyEngine(t, {
+    files: { "size.rego": "package deckhand" },
+    messages: () => ["a human merges this one"],
+  });
+  const denied = setup(t, { behind: 1, update: {}, policies: policy.engine });
+  await denied.settle();
+  assert.equal(denied.updates().length, 0);
+  assert.match(denied.replies[0].text, /`deny_merge`\): `a human merges this one`/);
+  // Its runs still going: updated rather than waited for, the new head's runs deciding.
+  const going = setup(t, { behind: 1, update: {}, runs: GOING, runsOf: { "sha-2": PASSED } });
+  await going.settle();
+  assert.equal(going.updates().length, 1);
+  assert.deepEqual(
+    going.merges().map((c) => c.body.sha),
+    ["sha-2"],
+  );
+});
+
+test("startUpdate: the old head's runs unreadable, the new head's are waited for; the gate's files reused", async () => {
+  const calls = [];
+  const github = async (repo, method, path) => {
+    calls.push(`${method} ${path}`);
+    if (path.includes("/actions/runs")) return new Response("{}", { status: 403 });
+    return new Response("{}", { status: 202 });
+  };
+  const files = [{ filename: "a.mjs" }];
+  const at = { repo: "org/repo", number: 5, sha: "sha-1", base: "main", files };
+  const { updating } = await startUpdate(github, at);
+  assert.equal(updating.runs, 1);
+  assert.ok(!calls.some((c) => c.includes("/files")));
+  assert.deepEqual(calls.at(-1), "PUT /repos/org/repo/pulls/5/update-branch");
 });
 
 test("update: GitHub refusing it refuses the merge with its reason; a conflict is left to the conflict watcher", async (t) => {

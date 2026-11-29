@@ -110,7 +110,8 @@ export const MAX_UPDATES = 3;
 // machine pushed it (pulls.mjs), for the input's `pr.external`. `updates`: the heads Deckhand's
 // own branch updates made (review-update.mjs), `sha` the last; `expectRuns`: the head it updated
 // from had Actions runs, so none on `sha` yet is waited for rather than passed.
-// `behind`: the branch is behind `base` (GitHub's ref), which an update may bring in.
+// `behind`: the branch is behind `base` (GitHub's ref) and nothing else refuses it (its runs may
+// still be going), so an update may bring the base in; `files`, the changed files read here.
 export async function mergeRefusal(
   {
     github,
@@ -217,14 +218,16 @@ export async function mergeRefusal(
   const base = pr.base?.ref || info.default_branch;
   const behind = await behindBy(github, repo, base, sha);
   if (behind == null) return { why: `it can't be compared with \`${base}\`` };
-  if (behind > 0) {
-    return {
-      why: `its branch is ${behind} commit${behind > 1 ? "s" : ""} behind \`${base}\`, which its checks didn't run with: update the branch`,
-      behind,
-      base,
-    };
-  }
-  if (state === "behind") return notClean;
+  // Behind: the last refusal, once the reviewed head's runs, state and policies passed (its runs
+  // may still be going), so an update (review-update.mjs) is only made for a branch it would
+  // merge. `files`: what was read here, for the update's own check.
+  const behindWhy = behind > 0 && {
+    why: `its branch is ${behind} commit${behind > 1 ? "s" : ""} behind \`${base}\`, which its checks didn't run with: update the branch`,
+    behind,
+    base,
+    files,
+  };
+  if (state === "behind" && !behindWhy) return notClean;
   const read = await actionsRuns(github, repo, sha);
   if (!read.ok) return { why: `its GitHub Actions runs can't be read (${read.status})` };
   const { runs } = read;
@@ -238,7 +241,8 @@ export async function mergeRefusal(
   if (ci === "none" && expectRuns) {
     return { why: `no GitHub Actions run on ${short(sha)} has started yet`, pending: true };
   }
-  // Not yet rather than no: the caller waits for them (autoMerge()).
+  // Not yet rather than no: the caller waits for them (autoMerge()), or updates the branch first.
+  if (ci === "running" && behindWhy) return behindWhy;
   if (ci === "running") {
     return {
       why: `${going.length} GitHub Actions run${going.length > 1 ? "s" : ""} on ${short(sha)} ha${going.length > 1 ? "ve" : "s"}n't finished`,
@@ -251,7 +255,7 @@ export async function mergeRefusal(
       why: `a check or commit status on ${short(sha)} that isn't a GitHub Actions run is pending or failing (\`mergeable_state: unstable\`, every Actions run on it passed)`,
     };
   }
-  if (state !== "clean") return notClean;
+  if (state !== "clean" && !(state === "behind" && behindWhy)) return notClean;
   if (policies) {
     const input = async () => {
       const found = await getJson(github, repo, `/repos/${repo}/issues/${issue}`, [404, 410]);
@@ -282,9 +286,11 @@ export async function mergeRefusal(
       passed("No trusted file changed"),
       passed("Cleanly mergeable"),
       passed(
-        updates.length
-          ? `Updated with ${base} (${short(updates.at(-1))})`
-          : `Up to date with ${base}`,
+        behindWhy
+          ? `Behind ${base} by ${behind}, to update`
+          : updates.length
+            ? `Updated with ${base} (${short(updates.at(-1))})`
+            : `Up to date with ${base}`,
       ),
       passed("Checks green"),
     ];
@@ -292,6 +298,7 @@ export async function mergeRefusal(
     const denied = await policies.deny("deny_merge", repo, ref, input, { gates: checked });
     if (denied.length) return { why: policyWhy("deny_merge", denied) };
   }
+  if (behindWhy) return behindWhy;
   return { why: null, pr, method };
 }
 
