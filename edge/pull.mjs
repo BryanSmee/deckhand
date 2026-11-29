@@ -58,6 +58,8 @@ export function pullMode(setting, credentials) {
 // keeps it), oldest first. Of the events that only say CI changed (QUIET_EVENTS), the newest of
 // each repository alone: a status per state and context would each cost an App call, and the
 // orchestrator reads the commit's whole CI anyway; the dashboard's Sync reads what is left.
+// The skipped ones get no `pulled/` mark: the redeliveries never ask for them only because
+// failedDeliveries() (../listener/redeliveries.mjs) leaves QUIET_EVENTS out (#1158).
 export function toRead(list) {
   const byGuid = new Map();
   const quiet = new Set();
