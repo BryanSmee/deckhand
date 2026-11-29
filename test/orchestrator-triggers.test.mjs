@@ -912,4 +912,27 @@ describe("listener", options, () => {
     assert.match(JSON.parse(reply.body).body, /^All done\./);
     await listener.until("done (ok)");
   });
+  test("pull mode, end to end: a Deckhand comment answered without any inbound connection (#1048)", async (t) => {
+    // What GitHub recorded for an App whose webhook URL never answers (docs/design/
+    // webhook-pull-mode.md): a failed delivery, listed, then read as a whole.
+    const listed = { id: 42, guid: "pull-1", event: "issue_comment", action: "created" };
+    const request = {
+      headers: { "X-GitHub-Event": "issue_comment", "X-GitHub-Delivery": "pull-1" },
+      payload: comment("alice"),
+    };
+    const files = {
+      deliveries: JSON.stringify([
+        { ...listed, status_code: 0, delivered_at: new Date().toISOString() },
+      ]),
+      "delivery:42": JSON.stringify({ ...listed, request }),
+    };
+    // No send(): nothing reaches edge's /webhook.
+    const { github, listener } = await listen(t, files, { DELIVERIES: "pull" });
+    await listener.until("done (ok)");
+    await settled(github, [99]);
+    assert.equal(replies(github).length, 1);
+    // Read through the App's API, never asked to redeliver to an address that never answers.
+    assert.ok(github.requests.some((r) => r.path === "/app/hook/deliveries/42"));
+    assert.ok(!github.requests.some((r) => r.path.endsWith("/attempts")));
+  });
 });
