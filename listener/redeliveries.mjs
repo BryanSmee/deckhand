@@ -28,6 +28,9 @@ const retryable = (d) => !succeeded(d) && (!d.status_code || d.status_code >= 50
 // attempts all failed, the latest attempt, when it is worth another. Oldest first, so comments
 // queue in the order they were posted. Never the events that only say CI changed
 // (github-app.mjs QUIET_EVENTS): a status per state, context and commit would each cost an App call.
+// Pull mode counts on it too: its toRead() (../edge/pull.mjs) reads the newest of each repository
+// alone, so the older ones never get a `pulled/` mark, and redelivering CI events here would
+// replay every one it skipped once webhooks are back (#1158).
 export function failedDeliveries(list) {
   const byGuid = new Map();
   for (const d of list) {

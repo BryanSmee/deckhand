@@ -12,7 +12,7 @@ import {
   takenOrPulled,
   toRead,
 } from "../edge/pull.mjs";
-import { createRedeliveries } from "../listener/redeliveries.mjs";
+import { createRedeliveries, failedDeliveries } from "../listener/redeliveries.mjs";
 import { DELIVERIES } from "../edge/internal.mjs";
 import { createTaker, takenDelivery } from "../edge/take.mjs";
 import { recordingFetch, testConfig } from "./helpers.mjs";
@@ -122,6 +122,14 @@ test("what to read: one per GUID, oldest first, the newest CI change of each rep
     toRead(list).map((d) => d.guid),
     ["b", "a", "s2", "s3"],
   );
+  // The CI changes it skips get no `pulled/` mark: once webhooks are back, the redeliveries
+  // never ask for them only because they leave every CI change out (#1158).
+  const skipped = list.filter((d) => !toRead(list).includes(d) && d.event === "status");
+  assert.deepEqual(
+    skipped.map((d) => d.guid),
+    ["s1"],
+  );
+  assert.deepEqual(failedDeliveries(skipped), []);
 });
 
 test("a delivery read back: its event and GUID from its headers, its payload's IDs numbers", () => {
