@@ -15,8 +15,9 @@ import { writeEvent } from "./runlog.mjs";
 import { taskId } from "./spelling.mjs";
 
 // A `pull_request` delivery that says a pull request merged into its repo's default branch →
-// { repo, base, merge: { number, title, sha, total }, skip }, else null. `skip`: the task keys
-// (lowercase) of the pull request itself and of the issue it closes, whose work just landed.
+// { repo, base, merge: { number, title, sha, total }, skip, at }, else null. `skip`: the task
+// keys (lowercase) of the pull request itself and of the issue it closes, whose work just
+// landed; `at`: when it merged (ms).
 export function mergedInto(config, event, p) {
   const pr = p?.pull_request;
   const repo = p?.repository?.full_name;
@@ -32,7 +33,7 @@ export function mergedInto(config, event, p) {
     sha: typeof pr.merge_commit_sha === "string" ? pr.merge_commit_sha : null,
     total: Number.isInteger(pr.changed_files) ? pr.changed_files : null,
   };
-  return { repo, base, merge, skip };
+  return { repo, base, merge, skip, at: Date.parse(pr.merged_at) || null };
 }
 
 // `ctx` (../orchestrator/server.mjs): `tasks`, `runner`, `sendExternal()`, `github`,
@@ -43,32 +44,38 @@ export function createNotices(ctx) {
   // merges (a merge queue, auto-merges) reaches each run as one.
   const waiting = new Map();
 
-  // The sessions a merge in `repo` is told to: open, of a mode that is noticed, with an agent
-  // that takes messages, and not `skip`'s tasks.
-  function sessions(repo, skip) {
+  // The sessions a merge in `repo` at `at` (ms, null: unknown) is told to: open, of a mode that
+  // is noticed, with an agent that takes messages, and not `skip`'s tasks. A sandbox's only with
+  // `push` among its capabilities (decided before its inbox opens: none, no notice), as one
+  // without has no branch to rebase (a read-only audit); a machine's pushes are its own, not
+  // Deckhand's to know. Not one started after the merge: its base has it already (a redelivery).
+  function sessions(repo, skip, at) {
     const own = repo.toLowerCase();
     return [...(ctx.tasks?.values() ?? [])].filter((task) => {
       const live = task.live;
       if (!live?.open || live.finishing || live.cancelled) return false;
       if (task.repo?.toLowerCase() !== own || skip.includes(taskId(live.key))) return false;
+      if (!live.external && !live.capabilities?.includes("push")) return false;
+      if (at !== null && live.record?.startedAt > at) return false;
       return noticed(live.mode) && agentFor(live.record?.agent).takesMessages;
     });
   }
 
   // A merge (mergedInto()'s) → the notices it queued; nothing waits on its GitHub reads.
-  async function merged({ repo, base, merge, skip }) {
-    if (!sessions(repo, skip).length) return 0;
-    let settings;
+  async function merged({ repo, base, merge, skip, at = null }) {
+    if (!sessions(repo, skip, at).length) return 0;
+    let read;
     try {
-      settings = (await ctx.repoSettings(repo, base))?.settings;
+      read = await ctx.repoSettings(repo, base);
     } catch (error) {
       log(`${repo}: no merge notice for #${merge.number}, its settings: ${error.message ?? error}`);
       return 0;
     }
-    if (settings?.notices?.merges === false) return 0;
+    // A config with errors does nothing, as for the conflict watcher: its `notices` may be off.
+    if (read?.errors?.length || read?.settings?.notices?.merges === false) return 0;
     const files = await changedFiles(repo, merge.number);
     // Read again: a session may have ended during the reads.
-    const told = sessions(repo, skip);
+    const told = sessions(repo, skip, at);
     for (const task of told) later(task, base, { ...merge, files });
     if (told.length) log(`${repo}: #${merge.number} merged, ${told.length} session(s) to tell`);
     return told.length;

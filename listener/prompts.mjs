@@ -676,13 +676,16 @@ export const NOTICE_FILES = 30;
 // branch `base` (notices.mjs): not a comment, so nothing to answer. `merges`: each { number,
 // title, sha, files (its first names, null when GitHub didn't say), total (its files' count) }.
 export function noticeMessage(base, merges) {
+  // A title or file name (git allows newlines in them) on one line: none passes as a line of
+  // Deckhand's.
+  const line = (text) => String(text).replace(/[\p{Cc}\u2028\u2029]+/gu, " ");
   const changing = ({ files, total }) => {
     if (!files?.length) return "";
-    const names = files.slice(0, NOTICE_FILES).map((f) => `\`${f}\``);
+    const names = files.slice(0, NOTICE_FILES).map((f) => `\`${line(f)}\``);
     const count = Math.max(total ?? 0, files.length);
     return `, changing ${names.join(", ")}${count > names.length ? ", …" : ""} (${count} file${count === 1 ? "" : "s"})`;
   };
-  const name = (m) => `#${m.number} "${m.title}"${m.sha ? ` (${m.sha.slice(0, 7)})` : ""}`;
+  const name = (m) => `#${m.number} "${line(m.title)}"${m.sha ? ` (${m.sha.slice(0, 7)})` : ""}`;
   const [first] = merges;
   const what =
     merges.length === 1

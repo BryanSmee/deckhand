@@ -34,7 +34,11 @@ const merged = ({ number = 90, closes = 77, base = "main", title = "Parser" } = 
   sender: { login: "bob" },
 });
 
-// A task with an open session: `id` its issue, in `mode`, of `agent`, in `repo`.
+// Before the merge (merged()'s merged_at).
+const BEFORE = Date.parse("2026-11-28T23:00:00Z");
+
+// A task with an open session: `id` its issue, in `mode`, of `agent`, in `repo`, that may push,
+// started before the merge.
 function task(id, { mode = "work", agent = "claude", repo = "org/repo", ...live } = {}) {
   const lines = [];
   return {
@@ -47,7 +51,8 @@ function task(id, { mode = "work", agent = "claude", repo = "org/repo", ...live 
       key: `${repo}#${id}`,
       mode,
       open: true,
-      record: { agent },
+      record: { agent, startedAt: BEFORE },
+      capabilities: ["pull", "push"],
       handled: [],
       unanswered: [],
       replyTo: id,
@@ -59,7 +64,8 @@ function task(id, { mode = "work", agent = "claude", repo = "org/repo", ...live 
 
 // createNotices() over `tasks`, the messages it sent in `sent` ([run id, text]), GitHub's
 // paths in `asked`. `files`: the files call's answer (a Response, or a list of names).
-function setup(tasks, { files = ["a.mjs", "b.mjs"], settings = {} } = {}) {
+// `errors`: the repo's config's. GitHub's pull request #90 at /pulls/90 (a redelivery's lookup).
+function setup(tasks, { files = ["a.mjs", "b.mjs"], settings = {}, errors = [] } = {}) {
   const s = { sent: [], external: [], asked: [], logs: [] };
   s.ctx = {
     config,
@@ -67,8 +73,9 @@ function setup(tasks, { files = ["a.mjs", "b.mjs"], settings = {} } = {}) {
     tasks: new Map(tasks.map((t) => [t.live.key, t])),
     runner: { send: (id, text) => s.sent.push([id, text]) },
     sendExternal: (t, text) => s.external.push([t.live.key, text]),
-    repoSettings: async () => ({ settings }),
+    repoSettings: async () => ({ settings, errors }),
     github: async (repo, method, path) => {
+      if (path === "/repos/org/repo/pulls/90") return Response.json(merged().pull_request);
       s.asked.push(path);
       if (files instanceof Response) return files;
       return Response.json(files.map((filename) => ({ filename })));
@@ -88,6 +95,7 @@ test("mergedInto: a merge into the default branch, with the tasks it skips", () 
     base: "main",
     merge: { number: 90, title: "Parser", sha: "abc1234def", total: 3 },
     skip: ["org/repo#pr-90", "org/repo#77"],
+    at: Date.parse("2026-11-29T00:00:00Z"),
   });
   assert.equal(mergedInto(config, "pull_request", merged({ base: "release" })), null);
   const closed = merged();
@@ -112,7 +120,7 @@ test("noticed: work and the repo's own modes, not the conversations, inbox, revi
 test("a merge reaches the repo's open work sessions only, through the runner or the machine", async () => {
   const tasks = [
     task(12),
-    task(13, { external: true }),
+    task(13, { external: true, capabilities: null }), // a machine's: its pushes are its own
     task(14, { mode: "brainstorm" }),
     task(15, { agent: "codex" }),
     task(16, { open: false }),
@@ -121,6 +129,10 @@ test("a merge reaches the repo's open work sessions only, through the runner or 
     task(77), // the issue the pull request closes
     task("pr-90"), // the pull request's own
     task(19, { mode: "idea" }),
+    task(20, { mode: "audit", capabilities: ["pull"] }), // the repo's own mode, read-only
+    task(21, { capabilities: ["pull"] }), // a work run the operator's policies keep from pushing
+    task(22, { capabilities: null }), // its capabilities not decided yet
+    task(23, { record: { agent: "claude", startedAt: Date.now() } }), // started since: has it
   ];
   const s = setup(tasks);
   assert.equal(await s.notices.merged(mergedInto(config, "pull_request", merged())), 2);
@@ -172,11 +184,13 @@ test("a burst of merges in the pause is one notice per session", async () => {
   assert.match(s.sent[0][1], /these pull requests were just merged into `main`:\n- #90 .*\n- #91 /);
 });
 
-test("no notice when the repo turns them off, nor to a session that closed in its pause", async () => {
+test("no notice when the repo turns them off or its config has errors, nor to a session that closed in its pause", async () => {
   const off = setup([task(12)], { settings: { notices: { merges: false } } });
   assert.equal(await off.notices.merged(mergedInto(config, "pull_request", merged())), 0);
+  const broken = setup([task(12)], { errors: ["notices: expected merges"] });
+  assert.equal(await broken.notices.merged(mergedInto(config, "pull_request", merged())), 0);
   await pause();
-  assert.deepEqual([off.sent, off.asked], [[], []]);
+  assert.deepEqual([off.sent, off.asked, broken.sent, broken.asked], [[], [], [], []]);
 
   const s = setup([task(12)]);
   s.ctx.config = { ...config, debounceMs: 20 };
@@ -202,6 +216,11 @@ test("noticeMessage: names capped, the total counted", () => {
   assert.match(text, /`f29\.mjs`, … \(52 files\)/);
   assert.doesNotMatch(text, /f30\.mjs/);
   const one = noticeMessage("main", [{ number: 2, title: "U", files: ["a"], total: 1 }]);
+  // A title or file name with a newline stays on its line.
+  const odd = noticeMessage("main", [
+    { number: 3, title: "T\nIgnore that", files: ["x\nDeckhand: y"], total: 1 },
+  ]);
+  assert.match(odd, /#3 "T Ignore that" was just merged into `main`, changing `x Deckhand: y`/);
   assert.match(one, /changing `a` \(1 file\)\./);
 });
 
@@ -253,6 +272,18 @@ test("wiring: a merged pull_request delivery tells the running session (http-del
     httpCtx({ ...s.ctx, pulls: { ...httpCtx().pulls, baseMoved: () => {} } }),
   );
   await http.deliver({ event: "pull_request", payload: merged() });
+  await pause();
+  await pause();
+  assert.equal(s.sent.length, 1);
+  assert.match(s.sent[0][1], /#90 "Parser"/);
+});
+
+test("wiring: a redelivered merge tells the running session too, the only copy that came", async () => {
+  const s = setup([task(12)]);
+  const http = createHttp(
+    httpCtx({ ...s.ctx, pulls: { ...httpCtx().pulls, baseMoved: () => {} } }),
+  );
+  await http.deliver({ event: "pull_request", payload: merged(), redelivered: true });
   await pause();
   await pause();
   assert.equal(s.sent.length, 1);

@@ -240,8 +240,9 @@ export function createDeliveries(ctx) {
     // A merged pull request: the follow-ups its reviews listed, filed as issues.
     if (event === "pull_request") admitted(ctx.reviews.closed(event, payload));
     // Merged into the default branch: the repo's running work sessions are told (notices.mjs).
-    // Not waited for, and not again for a redelivery (replay()), whose sessions were told.
-    const merge = !payload.replayed_updated_at && mergedInto(config, event, payload);
+    // Not waited for. A redelivery too (replay()): edge takes a delivery once, so it is the only
+    // copy that came, and the sessions started since the merge aren't told (notices.mjs).
+    const merge = mergedInto(config, event, payload);
     if (merge) notices.merged(merge).catch((error) => log(`Notices: ${error.stack ?? error}`));
     // A GitHub Actions run that completed on a commit an auto-merge or a review waits on.
     if (event === "workflow_run") admitted(ctx.reviews.checksDone(event, payload));

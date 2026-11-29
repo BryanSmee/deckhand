@@ -103,14 +103,17 @@ the conflict watcher. A short message from Deckhand, not a comment: the pull req
 title and merge commit, and its changed files (the first 30, with their count). Nothing to
 answer: no 👀, and the comments waiting for the run stay as they are.
 
-- Only open sessions of work runs (fix and conflict runs too) and of the repository's own
-  modes, whose agent takes messages mid-run (Claude Code). Never brainstorms, grooming,
-  research, onboarding, inbox entries, discussions, reviews, analyses or chats, nor the task of
-  the merged pull request or of the issue it closes.
+- Only open sessions that may push (`push` among their capabilities; a machine's run, whose
+  pushes are its own, counts) of work runs (fix and conflict runs too) and of the repository's
+  own modes, whose agent takes messages mid-run (Claude Code). Never a read-only mode, nor
+  brainstorms, grooming, research, onboarding, inbox entries, discussions, reviews, analyses or
+  chats, nor the task of the merged pull request or of the issue it closes, nor a session that
+  started after the merge.
 - Several merges within the debounce pause (`DEBOUNCE_MS`) reach a session as one notice.
-- Best effort: a restart drops the notices not yet sent, and a redelivery doesn't send them
-  again. The run's log on the dashboard shows each one.
-- On by default; `notices: { merges: false }` turns them off.
+- Best effort: a restart drops the notices not yet sent. A redelivered `closed` delivery tells
+  the sessions too. The run's log on the dashboard shows each one.
+- On by default; `notices: { merges: false }` turns them off, and so does a `.deckhand.yaml`
+  with errors.
 
 ## Projects
 
