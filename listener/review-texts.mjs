@@ -44,7 +44,9 @@ export const stoppedWhy = (issue) =>
 
 // The comments an auto-merge posts on the pull request, for the maintainer to find later.
 // `fixes`: how many fix runs came before (a boolean in waits saved before the rounds).
-export function mergedText(sha, method, fixes, review = null) {
+// `updated`: Deckhand updated its branch with its base before the merge (review-update.mjs):
+// { base, count, reviewed }, `reviewed` the commit the review read, `sha` the one merged.
+export function mergedText(sha, method, fixes, review = null, updated = null) {
   const n = Number(fixes);
   const after =
     n > 1
@@ -55,7 +57,11 @@ export function mergedText(sha, method, fixes, review = null) {
   const medium = review?.findings.some((f) => f.severity === "medium")
     ? " (its medium findings allowed by `review.max_allowed_severity`)"
     : "";
-  return `🤖 **Merged by Deckhand** (\`review.merge\`, ${method}): the review of ${short(sha)} found nothing blocking${medium}${after}, the repository's checks passed, and it changes none of the files Deckhand trusts.
+  const update = updated?.count
+    ? `, Deckhand updated its branch with \`${updated.base}\` (${updated.count > 1 ? `${updated.count} times, ` : ""}now ${short(sha)}, \`review.update_branch\`)`
+    : "";
+  const reviewedSha = updated?.count ? updated.reviewed : sha;
+  return `🤖 **Merged by Deckhand** (\`review.merge\`, ${method}): the review of ${short(reviewedSha)} found nothing blocking${medium}${after}${update}, the repository's checks passed${update ? " on it" : ""}, and it changes none of the files Deckhand trusts.
 
 ⚠️ No human reviewed this pull request before the merge. Read what it changed, and revert it if it is wrong.`;
 }

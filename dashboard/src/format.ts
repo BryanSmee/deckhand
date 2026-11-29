@@ -109,11 +109,16 @@ const LOOPING: LoopState[] = ["reviewing", "fixing", "checks", "ci", "ci-fix", "
 export const inLoop = (t: Pick<Task, "review">) => !!t.review && LOOPING.includes(t.review.loop);
 
 // A loop still going, for a row: "Review · first review", "Review · round 2 of 3", "Review ·
-// waiting for checks", "Review · waiting for CI", "Review · fixing CI", "Review · rebasing"; null
-// otherwise.
+// waiting for checks" ("Review · updated with main (abc1234), waiting for checks"), "Review ·
+// waiting for CI", "Review · fixing CI", "Review · rebasing"; null otherwise.
 export function loopLine(t: Pick<Task, "review">): string | null {
   const r = t.review;
   if (!r || !inLoop(t)) return null;
+  // Its branch updated with its base before the merge (listener/review-update.mjs).
+  if (r.loop === "checks" && r.updated) {
+    const { base, sha } = r.updated;
+    return sha ? tr("loop.updated", { base, sha: sha.slice(0, 7) }) : tr("loop.updating", { base });
+  }
   if (r.loop === "checks") return tr("loop.checks");
   if (r.loop === "ci") return tr("loop.ci");
   if (r.loop === "ci-fix") return tr("loop.ciFix");

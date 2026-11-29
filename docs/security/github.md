@@ -820,7 +820,10 @@ branch, the last check of everything above. With it on:
   Actions runs are read from GitHub at the merge, not taken from a webhook. A merge waiting
   for its checks (`review.merge_wait`) is decided again when a `workflow_run` delivery says
   one completed, but that delivery only says when to ask: the gates are all read again, and a
-  push meanwhile still refuses it.
+  push meanwhile still refuses it. A branch behind its base is updated by the orchestrator
+  (`review.update_branch`): GitHub's merge of the base, from the reviewed commit, accepted
+  only as that merge (its two parents, the same files changed), at most 3 times, its CI and every
+  gate read again on the new head.
 - **No loop**: `review.fix`'s fix runs and one review after each at most (bounded by the
   operator's `MAX_FIX_ROUNDS`), one merge decision per pull request (the store's `reviews`). Every refusal is a comment on the pull request, every merge too,
   and the dashboard marks each auto-merged task "Merged by Deckhand", so they can be found and

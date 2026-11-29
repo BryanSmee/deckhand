@@ -88,7 +88,11 @@ const AWAITABLE = new Set(["clean", "unstable", "blocked", "unknown"]);
 // GitHub computes `mergeable_state` after the first ask: asked again this often, this many
 // times, while it says "unknown".
 const MERGEABLE_TRIES = 4;
-const MERGEABLE_WAIT_MS = 3000;
+export const MERGEABLE_WAIT_MS = 3000;
+
+// The branch updates an auto-merge makes at most (review-update.mjs): past them, a base that
+// keeps moving refuses the merge rather than be chased.
+export const MAX_UPDATES = 3;
 
 // Why pull request `number` must not be merged now, or null with what the merge needs: { pr,
 // method }. Each gate is asked of GitHub now, not from the webhook or the config alone: the
@@ -103,7 +107,10 @@ const MERGEABLE_WAIT_MS = 3000;
 // `review`, `fixes`: the review deciding the merge and how many fix runs came before it, for
 // the policies' input; `gates`: what the caller checked before ([{ name, passed }]), kept with
 // the policies' decision before the gates passed here. `externalOf(repo, number)`: the login whose
-// machine pushed it (pulls.mjs), for the input's `pr.external`.
+// machine pushed it (pulls.mjs), for the input's `pr.external`. `updates`: the heads Deckhand's
+// own branch updates made (review-update.mjs), `sha` the last; `expectRuns`: the head it updated
+// from had Actions runs, so none on `sha` yet is waited for rather than passed.
+// `behind`: the branch is behind `base` (GitHub's ref), which an update may bring in.
 export async function mergeRefusal(
   {
     github,
@@ -114,7 +121,18 @@ export async function mergeRefusal(
     externalOf = () => null,
     now = Date.now,
   },
-  { repo, number, sha, settings, grant, review = null, fixes = 0, gates = [] },
+  {
+    repo,
+    number,
+    sha,
+    settings,
+    grant,
+    review = null,
+    fixes = 0,
+    gates = [],
+    updates = [],
+    expectRuns = false,
+  },
 ) {
   let pr = await getJson(github, repo, `/repos/${repo}/pulls/${number}`, [404]);
   if (!pr) return { why: "the pull request can't be read" };
@@ -190,8 +208,9 @@ export async function mergeRefusal(
     // A conflict with its base: the conflict watcher's run rebases it.
     ...(state === "dirty" && { rebase: true }),
   };
-  // A conflict or a branch behind its base: no check finishing changes that.
-  if (!AWAITABLE.has(state)) return notClean;
+  // A conflict or a branch behind its base: no check finishing changes that. `behind`, branch
+  // protection's, is asked of the base below, as an update may bring it in.
+  if (!AWAITABLE.has(state) && state !== "behind") return notClean;
   // Behind its base: its checks ran without the base's latest commits, which may break it once
   // merged (#714, #778). GitHub says `behind` only when branch protection requires branches up to
   // date, and private repositories on the Free plan have none: asked of the base's branch now.
@@ -201,8 +220,11 @@ export async function mergeRefusal(
   if (behind > 0) {
     return {
       why: `its branch is ${behind} commit${behind > 1 ? "s" : ""} behind \`${base}\`, which its checks didn't run with: update the branch`,
+      behind,
+      base,
     };
   }
+  if (state === "behind") return notClean;
   const read = await actionsRuns(github, repo, sha);
   if (!read.ok) return { why: `its GitHub Actions runs can't be read (${read.status})` };
   const { runs } = read;
@@ -211,6 +233,10 @@ export async function mergeRefusal(
   if (ci === "failed") {
     const names = failed.slice(0, 5).map((r) => `${r.name ?? "a run"} (${r.conclusion})`);
     return { why: `GitHub Actions runs on ${short(sha)} failed: ${names.join(", ")}` };
+  }
+  // Just updated: GitHub starts the new head's runs a moment later, none yet isn't a pass.
+  if (ci === "none" && expectRuns) {
+    return { why: `no GitHub Actions run on ${short(sha)} has started yet`, pending: true };
   }
   // Not yet rather than no: the caller waits for them (autoMerge()).
   if (ci === "running") {
@@ -239,6 +265,7 @@ export async function mergeRefusal(
         review,
         fixes,
         runs,
+        updates: updates.length,
         now,
       });
     };
@@ -254,7 +281,11 @@ export async function mergeRefusal(
       passed(`Merge method ${method} allowed`),
       passed("No trusted file changed"),
       passed("Cleanly mergeable"),
-      passed(`Up to date with ${base}`),
+      passed(
+        updates.length
+          ? `Updated with ${base} (${short(updates.at(-1))})`
+          : `Up to date with ${base}`,
+      ),
       passed("Checks green"),
     ];
     const ref = info.default_branch || "main";
@@ -274,6 +305,7 @@ export function mergeInput({
   review,
   fixes = 0,
   runs,
+  updates = 0,
   bot = null,
   external = null,
   now = Date.now,
@@ -282,6 +314,8 @@ export function mergeInput({
     ...pullInput({ decision: "merge", info, pr, files, issue, review, bot, external, now }),
     ...fixInput(fixes),
     checks: checksOf(runs),
+    // How many times Deckhand updated its branch with its base (review-update.mjs, #1154).
+    updates,
   };
 }
 

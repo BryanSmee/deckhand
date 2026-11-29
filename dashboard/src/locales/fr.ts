@@ -116,6 +116,8 @@ export const fr = {
   "pr.titleAutoMerged": "Pull request #{number}, fusionnée par Deckhand sans revue humaine",
 
   "loop.checks": "Revue · en attente des checks",
+  "loop.updated": "Revue · mise à jour avec {base} ({sha}), en attente des checks",
+  "loop.updating": "Revue · mise à jour avec {base}",
   "loop.ci": "Revue · en attente de la CI",
   "loop.ciFix": "Revue · correction CI",
   "loop.rebasing": "Revue · rebase",
