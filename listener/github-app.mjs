@@ -203,11 +203,12 @@ export const RATE_WAIT_MAX_MS = 60_000;
 const RATE_WAITS = 3;
 
 // Whether `method` on `path` may be sent again after GitHub failed it: a read, or a write that
-// sets a known value (PUT, PATCH), but a merge, whose second try would be refused for the first.
-// Never a POST (a comment twice) nor a DELETE (a 404 for the first's success).
+// sets a known value (PUT, PATCH), but a merge or a branch update (`expected_head_sha`), whose
+// second try would be refused for the first. Never a POST (a comment twice) nor a DELETE (a 404
+// for the first's success).
 export function repeatable(method, path) {
   if (method === "GET" || method === "HEAD") return true;
-  return (method === "PUT" || method === "PATCH") && !/\/merge(\?|$)/.test(path);
+  return (method === "PUT" || method === "PATCH") && !/\/(merge|update-branch)(\?|$)/.test(path);
 }
 
 // `retry-after` in ms (seconds, or an HTTP date), or null.

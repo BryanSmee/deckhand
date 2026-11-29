@@ -1368,8 +1368,8 @@ test("mergeInput: what deny_merge reads", () => {
       allowed: "medium",
       findings: [{ severity: "medium", path: "src/a.mjs", line: 3, text: "a test" }],
     },
-    fixed: true,
-    fixes: 2,
+    // `updates`: the branch updates before the merge (#1154).
+    ...{ fixed: true, fixes: 2, updates: 0 },
     checks: [{ name: "CI", status: "completed", conclusion: "success" }],
   });
 });

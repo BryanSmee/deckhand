@@ -269,9 +269,19 @@ async function fakeGitHub(files = {}) {
       if (req.method === "GET" && changed) {
         return res.end(req.url.endsWith("page=1") ? (files[`files:${changed[1]}`] ?? "[]") : "[]");
       }
-      // A head compared with its base (an auto-merge's gate): up to date.
-      if (req.method === "GET" && req.url.startsWith("/repos/org/repo/compare/")) {
-        return res.end(JSON.stringify({ status: "ahead", behind_by: 0 }));
+      // A head compared with its base (an auto-merge's gate): up to date, unless the test says
+      // how far behind (`behind:<head>`).
+      const compared = /^\/repos\/org\/repo\/compare\/[^/]+?\.\.\.([^?]+)\?/.exec(req.url);
+      if (req.method === "GET" && compared) {
+        const behind = Number(files[`behind:${compared[1]}`] ?? 0);
+        return res.end(
+          JSON.stringify({ status: behind ? "diverged" : "ahead", behind_by: behind }),
+        );
+      }
+      // A commit, when the test sets it (an auto-merge's branch update, its parents).
+      const commit = /^\/repos\/org\/repo\/commits\/([^/?]+)$/.exec(req.url);
+      if (req.method === "GET" && commit && files[`commit:${commit[1]}`]) {
+        return res.end(files[`commit:${commit[1]}`]);
       }
       if (req.method === "GET" && req.url.startsWith("/repos/org/repo/actions/runs?")) {
         return res.end(files.runs ?? JSON.stringify({ workflow_runs: [] }));

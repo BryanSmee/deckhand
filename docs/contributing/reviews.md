@@ -46,9 +46,20 @@ grant, records `mergeAt` (one decision per pull request), checks `mergeBlockers(
 (`mergeRefusal()`: the pull request, its labels, its head, the repository's visibility and merge
 methods, its changed files against `trustedFile()`, `mergeable_state`, its head compared with its
 base's branch now (`GET /compare`, #778: GitHub's `behind` needs branch protection, which the Free
-plan's private repositories lack; behind refuses at once, and Deckhand doesn't update the branch,
-whose new head would need a review of its own), its Actions runs, last the policies' `deny_merge`),
-then merges as the App at the reviewed head (`PUT /pulls/{n}/merge` with `sha`) or comments why not.
+plan's private repositories lack), its Actions runs, last the policies' `deny_merge`), then merges
+as the App at the reviewed head (`PUT /pulls/{n}/merge` with `sha`) or comments why not. The
+decision is `review-decide.mjs`'s. Behind its base and nothing else in the way (`mergeRefusal()`'s
+`behind`, its last refusal: after the reviewed head's failed runs, its state and `deny_merge`; with
+its runs going, after `deny_merge` only, the state then judged on the new head), with `review.update_branch` (on by default) and `merge_wait` above 0, `decide()` updates
+the branch first (`review-update.mjs`, #1154): `startUpdate()` sends `PUT /pulls/{n}/update-branch`
+with `expected_head_sha` (a merge; GitHub refuses a conflict) and saves `waiting.updating` ({ from,
+base, files: a digest of the changed files' names, runs: how many Actions runs the old head had });
+`updatedHead()` reads the head until it moved, and accepts it only as that update (two parents: the
+old head, then a commit on the base; the same files' digest). The wait then goes on at the new head
+(`sha`, `updates`, `reviewed`: the commit the review read, `expectRuns`: none yet isn't a pass),
+`since` counting from the update, at most `MAX_UPDATES` (3) times. GitHub making the update late,
+`pushed()` (its `synchronize`) or `tick()` decides again, so a restart or a handover goes on from
+the store.
 When only Actions runs still going stand in the way (`mergeRefusal()`'s `pending`), `decide()`
 clears `mergeAt` and keeps `waiting` ({ sha, since, review, … }) in the store's `reviews` instead:
 `checksDone()`, on a `workflow_run` `completed` delivery for that sha (`http.mjs`), and `tick()`,

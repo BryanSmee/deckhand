@@ -385,6 +385,10 @@ export interface ReviewLoop {
   ciRounds?: number;
   // Each review, oldest first.
   history: ReviewRound[];
+  // With `checks`: the auto-merge updated its branch with its base (`base`) `count` times,
+  // `sha` the head the last update made, null while GitHub makes it (listener/review-update.mjs).
+  // Absent from listeners before #1154.
+  updated?: { base: string; sha: string | null; count: number };
   // No loop ran: only maintainers' reviews (`/mode review`, the task page's Review), shown as
   // "Reviews".
   manual?: boolean;

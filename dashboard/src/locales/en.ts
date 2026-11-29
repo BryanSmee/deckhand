@@ -121,6 +121,8 @@ export const en = {
   "pr.titleAutoMerged": "Pull request #{number}, merged by Deckhand with no human review",
 
   "loop.checks": "Review · waiting for checks",
+  "loop.updated": "Review · updated with {base} ({sha}), waiting for checks",
+  "loop.updating": "Review · updating with {base}",
   "loop.ci": "Review · waiting for CI",
   "loop.ciFix": "Review · fixing CI",
   "loop.rebasing": "Review · rebasing",

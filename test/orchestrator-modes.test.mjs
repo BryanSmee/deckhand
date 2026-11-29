@@ -240,6 +240,80 @@ allow_capabilities contains "read:pulls"
     );
   });
 
+  test("review.merge: a branch behind its base is updated with the App's token, its CI waited for, then merged", async (t) => {
+    const pr = {
+      number: 13,
+      body: "Closes #12",
+      state: "open",
+      draft: false,
+      labels: [],
+      mergeable_state: "clean",
+      changed_files: 1,
+      user: { login: "deckhand-x[bot]", type: "Bot" },
+      head: { sha: "head-1", ref: "issue-12-fix", repo: { full_name: "org/repo" } },
+      base: { ref: "trunk", repo: { full_name: "org/repo", default_branch: "trunk" } },
+    };
+    const passed = { workflow_runs: [{ name: "CI", status: "completed", conclusion: "success" }] };
+    const files = {
+      ".deckhand.yaml": "review:\n  on: ready\n  merge: true\n",
+      "pull:13": JSON.stringify(pr),
+      "files:13": JSON.stringify([{ filename: "listener/x.mjs" }]),
+      "behind:head-1": "2",
+      "commit:head-2": JSON.stringify({ parents: [{ sha: "head-1" }, { sha: "base-1" }] }),
+      runs: JSON.stringify(passed),
+    };
+    const { github, listener, send } = await listen(t, files, (dir) => {
+      writeGrants(dir, ["auto_merge_public"]);
+      writeFileSync(join(dir, "result"), "Fine.\n\nRating: 9/10\nVerdict: approve\n");
+      return {};
+    });
+    // GitHub's update: the head moves once it answered, its CI starting.
+    const isUpdate = (r) =>
+      r.method === "PUT" && r.path === "/repos/org/repo/pulls/13/update-branch";
+    const release = github.hold(isUpdate);
+    const delivery = (extra, event) =>
+      send(
+        {
+          installation: { id: 7 },
+          repository: { full_name: "org/repo", default_branch: "trunk" },
+          ...extra,
+        },
+        event,
+      );
+    await delivery(
+      { action: "ready_for_review", pull_request: pr, sender: pr.user },
+      "pull_request",
+    );
+    const update = await github.waitFor(isUpdate);
+    assert.deepEqual(JSON.parse(update.body), { expected_head_sha: "head-1" });
+    assert.equal(update.auth, "Bearer app-token");
+    files["pull:13"] = JSON.stringify({ ...pr, head: { ...pr.head, sha: "head-2" } });
+    files.runs = JSON.stringify({ workflow_runs: [{ name: "CI", status: "in_progress" }] });
+    release();
+    await listener.until("org/repo#pr-13: its branch updated with trunk at head-2");
+    await listener.until("org/repo#pr-13: waiting for its checks, 1 GitHub Actions run on head-2");
+    // Its own push starts nothing; its CI passing, the merge at the updated head.
+    await delivery(
+      { action: "synchronize", pull_request: { ...pr, head: { ...pr.head, sha: "head-2" } } },
+      "pull_request",
+    );
+    files.runs = JSON.stringify(passed);
+    await delivery(
+      { action: "completed", workflow_run: { id: 99, head_sha: "head-2", status: "completed" } },
+      "workflow_run",
+    );
+    const merge = await github.waitFor(
+      (r) => r.method === "PUT" && r.path === "/repos/org/repo/pulls/13/merge",
+    );
+    assert.deepEqual(JSON.parse(merge.body), { sha: "head-2", merge_method: "squash" });
+    const said = await github.waitFor(
+      (r) => r.path === "/repos/org/repo/issues/13/comments" && r.body.includes("Merged by"),
+    );
+    assert.match(JSON.parse(said.body).body, /updated its branch with `trunk` \(now head-2/);
+    // One review only, of the reviewed head.
+    assert.equal(github.requests.filter((r) => r.path.endsWith("/pulls/13/reviews")).length, 1);
+  });
+
   test("/mode audit: the repo's mode without `push`, its instructions and model, the repo's grants", async (t) => {
     const { dir, github, listener, send } = await listen(
       t,

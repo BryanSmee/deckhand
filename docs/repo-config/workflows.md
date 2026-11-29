@@ -182,7 +182,7 @@ reviewing its push, as before.
 
 **A workflow of the repository's on `ready`** replaces it. Keep the `review` block, without
 `on: ready` (`review: true`, or its keys without `on`): its settings still apply
-(`max_allowed_severity`, `ci_wait`, `ci_fix`, `merge_method`, `merge_wait`, `follow_ups`, the
+(`max_allowed_severity`, `ci_wait`, `ci_fix`, `merge_method`, `merge_wait`, `update_branch`, `follow_ups`, the
 reviews' `agent`, `model`, `effort` and `instructions`), and the workflow's steps stand for the
 rest: a `run: fix` step for `fix` (its loop's `max` for the rounds), `run: merge` for `merge`
 (the operator's `auto_merge` grant still needed), `run: ci` for `ci: wait`. Every step asks the

@@ -64,18 +64,9 @@ import {
   titleOf,
 } from "./review-parse.mjs";
 import { fixMessage, lastPosted, latestReview, reviewEvent } from "./review-post.mjs";
+import { actionsRuns, checksOf, fixInput, readPullInput } from "./review-merge.mjs";
 import {
-  actionsRuns,
-  checksOf,
-  fixInput,
-  mergeBlockers,
-  mergeRefusal,
-  readPullInput,
-} from "./review-merge.mjs";
-import {
-  afterFixes,
   blockingText,
-  blockingWhat,
   CI_NEXT,
   ciFailedText,
   ciFixMessage,
@@ -85,9 +76,7 @@ import {
   FOLLOW_UPS_MAX,
   followUpBody,
   followUpsText,
-  mergedText,
   noFixText,
-  notMergedText,
   oneLine,
   policyWhy,
   roundsOutText,
@@ -95,6 +84,7 @@ import {
   stoppedWhy,
 } from "./review-texts.mjs";
 import { fixesOf, mergeEntries, reviewedFixesOf } from "./review-loop.mjs";
+import { createMergeDecision } from "./review-decide.mjs";
 import { dryRun } from "./review-dry-run.mjs";
 import { impliedSettings, READY, severityOf, stepOf, stepRun } from "./review-workflow.mjs";
 import { SEVERITIES } from "./severities.mjs";
@@ -1074,199 +1064,11 @@ export function createReviews({
     }
   }
 
-  // Leaves the pull request to the maintainer: a comment says why. Once per pull request.
-  async function refuse(key, repo, number, why) {
-    log(`${key}: not merged, ${why}`);
-    await reply(repo, number, notMergedText(why));
-    return null;
-  }
-
-  // The merge decision after an automatic review that started no fix run: once per pull
-  // request (mergeAt), whatever it decides. Nothing blocking (mergeBlockers()), a review that
-  // doesn't request changes (neither posted as REQUEST_CHANGES nor with that verdict) and every
-  // gate passed: merged at the reviewed head commit, so a push since makes GitHub refuse it.
-  // `fixDenied`: why the policies refused the fix run of this review (startFix()), said in the
-  // refusal; `mode`: mergeMode()'s.
-  async function autoMerge({ repo, number, base }, posted, fixDenied, mode) {
-    const key = taskKey(repo, prId(number));
-    const { settings } = mode;
-    const entry = reviewed.get(key) ?? {};
-    if (entry.mergeAt || entry.waiting) {
-      log(`${key}: its auto-merge was decided already`);
-      return null;
-    }
-    // Before any GitHub call: whatever happens next, never a second decision.
-    remember(key, entry.head ?? null, { mergeAt: now() });
-    const { review, pr } = posted ?? {};
-    if (!review) return refuse(key, repo, number, "the review's format couldn't be read");
-    const fixes = fixesOf(entry);
-    // Blocking findings end the loop here when there was no fix run left to start.
-    const outOfRounds = fixes >= limitOf(settings, entry);
-    const allowed = settings.review.maxAllowedSeverity;
-    const after = fixes ? ` ${afterFixes(fixes)}` : "";
-    if (mergeBlockers(review, allowed).length) {
-      const what = blockingWhat(review, allowed);
-      const why = outOfRounds
-        ? `the review${after} still has ${what}`
-        : `the review has ${what} and no fix run started${fixDenied ? ` (${fixDenied})` : ""}`;
-      return refuse(key, repo, number, why);
-    }
-    // GitHub shows what the review decided: a merge never contradicts it (issue #288).
-    if (posted.event === "REQUEST_CHANGES" || review.verdict === "request-changes") {
-      return refuse(key, repo, number, `the review${after} requests changes`);
-    }
-    const sha = pr?.head?.sha ?? null;
-    // The review was queued at entry.head: a push before it posted means it may have read
-    // another commit than the one it was posted on.
-    if (entry.head && sha !== entry.head) {
-      keep(key, { rebaseRetry: true });
-      return refuse(key, repo, number, "a commit was pushed while the review ran");
-    }
-    // What the task's page needs of the pull request to file the policies' decision (asking()).
-    const about = {
-      number,
-      body: pr?.body ?? null,
-      head: { repo: { full_name: pr?.head?.repo?.full_name ?? null } },
-    };
-    const waiting = { sha, since: now(), base, review, fixes, allowed, pr: about };
-    return oneAtATime(key, () => decide(key, repo, number, mode, waiting));
-  }
-
-  // The gates and the merge, or the refusal, for the pull request `key` as `waiting` has it
-  // ({ sha, since, base, review, fixes, allowed, pr }). Only Actions runs still going
-  // (mergeRefusal()'s `pending`): kept waiting in its entry instead, mergeAt cleared,
-  // decided again when a run completes (checksDone()) or by tick(), until `review.merge_wait`
-  // minutes after `since`. `again`: a decision after waiting (recheck()), with `waiting` still
-  // saved until it decides, so a listener stopped meanwhile asks again: a pull request closed
-  // or merged since is dropped quietly, and GitHub failing to answer waits for the next try.
-  async function decide(key, repo, number, { settings, grant }, waiting, again = false) {
-    const { sha, review, allowed } = waiting;
-    // A wait saved before the rounds has `fixed`.
-    const fixes = waiting.fixes ?? (waiting.fixed ? 1 : 0);
-    const minutes = settings.review.mergeWait ?? 0;
-    const inTime = () => now() - waiting.since < minutes * 60_000;
-    const decided = (fields = {}) =>
-      remember(key, sha, { mergeAt: now(), waiting: undefined, ...fields });
-    // `rebase`: a conflict run's end decides it again (rebased()).
-    const final = (why, rebase = false) => {
-      decided(rebase ? { rebaseRetry: true } : {});
-      return refuse(key, repo, number, why);
-    };
-    let gate;
-    let res;
-    let merging = false;
-    try {
-      // What autoMerge() checked already: the first of the merge decision's gates.
-      const gates = [
-        passed(`Severity ≤ ${allowed}`),
-        passed("Review: nothing blocking"),
-        passed("At the reviewed commit"),
-      ];
-      gate = await mergeRefusal(
-        {
-          github,
-          config,
-          busy,
-          sleep,
-          policies: asking(waiting.pr ?? { number }),
-          externalOf,
-          now,
-        },
-        { repo, number, sha, settings, grant, review, fixes, gates },
-      );
-      if (gate.pending) {
-        if (inTime()) {
-          remember(key, sha, { mergeAt: undefined, waiting });
-          log(`${key}: waiting for its checks, ${gate.why}`);
-          return null;
-        }
-        const why = minutes
-          ? `its checks didn't finish in time (${minutes} minutes, \`review.merge_wait\`): ${gate.why}`
-          : gate.why;
-        return final(why);
-      }
-      if (gate.why) {
-        // Closed or merged by someone while it waited: nothing to say.
-        if (gate.closed && again) {
-          decided();
-          log(`${key}: not merged, ${gate.why}`);
-          return null;
-        }
-        return final(gate.why, !!gate.rebase);
-      }
-      // Before the merge: whatever happens next, never a second one.
-      decided();
-      merging = true;
-      res = await github(
-        repo,
-        "PUT",
-        `/repos/${repo}/pulls/${number}/merge`,
-        { sha, merge_method: gate.method },
-        [405, 409, 422],
-      );
-    } catch (error) {
-      log(`${key}: auto-merge: ${error.stack ?? error}`);
-      // The gates unread while it waits: the next run or tick() asks again.
-      if (again && !merging && inTime()) {
-        remember(key, sha, { mergeAt: undefined, waiting });
-        return null;
-      }
-      // Decided: said, rather than left with only a log line.
-      return final(`GitHub couldn't be read (${error.message ?? error})`);
-    }
-    if (!res.ok) {
-      const said = await res.json().catch(() => ({}));
-      const detail = said?.message ? `: ${said.message}` : "";
-      return refuse(key, repo, number, `GitHub refused the merge (${res.status}${detail})`);
-    }
-    remember(key, sha, { mergeAt: now(), mergedAt: now() });
-    log(`${key}: merged at ${short(sha)} (${gate.method}), auto-merge`);
-    merged(repo, { ...gate.pr, state: "closed", merged: true });
-    await reply(repo, number, mergedText(sha, gate.method, fixes, review));
-    return { sha, method: gate.method };
-  }
-
-  // One decision at a time per pull request: a run completing during one asks for another
-  // after it (`again`), which finds the pull request still waiting or decided.
-  const checking = new Map();
-  async function oneAtATime(key, work) {
-    checking.set(key, { again: false });
-    try {
-      let done = await work();
-      while (checking.get(key).again) {
-        checking.get(key).again = false;
-        done = (await recheck(key, { queued: true })) ?? done;
-      }
-      return done;
-    } finally {
-      checking.delete(key);
-    }
-  }
-
-  // The pull request `key` waiting for its checks, decided again now (none waiting: null).
-  // `checking` keeps it to one decision at a time; `waiting` stays saved until it decides.
-  async function recheck(key, { queued = false } = {}) {
-    if (!queued && checking.has(key)) {
-      checking.get(key).again = true;
-      return null;
-    }
-    const entry = reviewed.get(key);
-    const waiting = entry?.waiting;
-    const at = parseKey(key);
-    if (!waiting || entry.mergeAt || !at) return null;
-    const work = async () => {
-      // Unread settings throw: still waiting, for the next run or tick().
-      const mode = await mergeMode(at.repo, waiting.base);
-      // Turned off meanwhile: the maintainer's, as before a first decision.
-      if (!mode) {
-        remember(key, entry.head ?? null, { mergeAt: now(), waiting: undefined });
-        log(`${key}: auto-merge is off now, no longer waiting`);
-        return null;
-      }
-      return decide(key, at.repo, at.number, mode, waiting, true);
-    };
-    return queued ? work() : oneAtATime(key, work);
-  }
+  // The merge decision (review-decide.mjs): its gates, the branch's update, the wait for CI.
+  const { refuse, autoMerge, recheck } = createMergeDecision({
+    ...{ reviewed, remember, keep, github, config, busy, sleep, asking, externalOf, merged },
+    ...{ reply, log, now, mergeMode, limitOf },
+  });
 
   // A `workflow_run` delivery: when one completed on the commit a pull request waits on, its
   // merge, or its review (`ciWaiting`), is decided again.
@@ -1287,13 +1089,19 @@ export function createReviews({
   }
 
   // A `pull_request` `synchronize` delivery: a pull request waiting for CI moves to its new
-  // head (ciDecide()), whose runs decide from then on.
+  // head (ciDecide()), whose runs decide from then on. One whose auto-merge is updating its
+  // branch (review-update.mjs): Deckhand's own push, decided again (recheck()), which accepts
+  // it as the reviewed code if it is that update; nothing else starts from it.
   async function pushed(event, p) {
     if (event !== "pull_request" || p.action !== "synchronize") return;
     const repo = p.repository?.full_name;
     const number = p.pull_request?.number;
     if (!p.installation?.id || !repo || !number || !repoAllowed(config, repo)) return;
     const key = taskKey(repo, prId(number));
+    if (reviewed.get(key)?.waiting?.updating) {
+      await recheck(key).catch((error) => log(`${key}: auto-merge: ${error.stack ?? error}`));
+      return;
+    }
     const waiting = reviewed.get(key)?.ciWaiting;
     if (!waiting || waiting.sha === p.pull_request.head?.sha) return;
     await ciRecheck(key).catch((error) => log(`${key}: CI step: ${error.stack ?? error}`));

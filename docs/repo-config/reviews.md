@@ -282,7 +282,7 @@ review` gets the "unknown mode" reply. `review: true` (or a block without `on`, 
   run, so `fix: 3` can cost up to four reviews and three work runs per pull request.
 
 `on`, `instructions`, `agent`, `model`, `effort`, `fix`, `merge`, `merge_method`,
-`max_allowed_severity`, `merge_wait`, `ci`, `ci_wait`, `ci_fix`, `request`, `follow_ups` and
+`max_allowed_severity`, `merge_wait`, `update_branch`, `ci`, `ci_wait`, `ci_fix`, `request`, `follow_ups` and
 `follow_ups_auto_pickup` are its only
 keys: any other, or a bad value, is an error.
 
@@ -479,7 +479,8 @@ Follow-ups and notes never block a merge.
   CI, a bot's status) is pending or failing: the App can't read those, so that refuses too,
   saying so;
 - its branch isn't behind its base (`GET /compare`), even without branch protection: its
-  checks didn't run with the base's latest commits. Refused at once;
+  checks didn't run with the base's latest commits. Deckhand updates it then (see
+  [Behind its base](#behind-its-base) below); with `update_branch: false`, refused at once;
 - last, the operator's and the repository's [policies](policies.md#policies) (`deny_merge`): any message
   refuses the merge, and the comment quotes it.
 
@@ -493,6 +494,38 @@ merge it once every run passed and it is `clean`, or refuse it as above. After `
 minutes (60 by default) with runs still going, it is refused once: "its checks didn't finish
 in time". `merge_wait: 0` refuses at once, as before. A push after the review still refuses
 it, and it is still one decision per pull request.
+
+#### Behind its base
+
+On a busy repository another pull request often merges while the review or CI runs, leaving the
+branch behind its base. When that is all that stands in the way (every other gate passed, or only
+Actions runs are still going), Deckhand updates the branch itself. With runs still going on the
+reviewed commit, the policies are asked first, but `mergeable_state` (which those runs leave
+`unstable` or `blocked`) is only judged on the updated head: `PUT /pulls/{n}/update-branch`
+with the App's token and the reviewed commit as `expected_head_sha`. That is a merge of the base
+into the branch, never a rebase; GitHub only makes it without a conflict. No second review runs:
+the code the review read is the same, only the base moved. Instead the new head is accepted as
+the reviewed commit only when it is that update: a merge commit whose parents are the head it
+updated and a commit of the base, changing the same files. Any other push (a person's, a run's)
+refuses as a push after the review always does. Every gate is then asked again of the new head
+(the files Deckhand trusts with the settings read again, `mergeable_state`, the policies), and its
+Actions runs are waited for as above, `merge_wait` counting again from the update.
+
+- Only a repository whose CI is GitHub Actions alone is updated. Another App's check runs or a
+  commit status on the reviewed commit (CircleCI, Buildkite, a bot's status) refuse as before:
+  they start a moment after the update, and Deckhand could merge the new head before they ran.
+- GitHub refusing the update (a conflict it found, a base that changed workflow files the App
+  can't write) refuses the merge with its reason. A pull request GitHub already calls `dirty` is
+  left to the [conflict watcher](issues.md#conflicts), as before.
+- A base that moved again meanwhile is merged in again, 3 times per pull request at most, then the
+  merge is refused: "its base kept moving (3 updates)".
+- The update's own push starts no review, CI step or fix run. The dashboard shows "Review ·
+  updated with main (abc1234), waiting for checks", and the merge's comment says the branch was
+  updated. The policies' `deny_merge` input has `updates`, how many updates Deckhand made, so a
+  rule can refuse a merge after one ([the merge input](policy-inputs.md#the-merge-input)).
+
+`update_branch: false` keeps the refusal ("update the branch"); `merge_wait: 0`, which leaves no
+time for the new head's CI, does too.
 
 The merge is `PUT /pulls/{n}/merge` with the reviewed commit as `sha`, so a push after the
 review makes GitHub refuse it. A comment then says Deckhand merged it, and why; the dashboard
