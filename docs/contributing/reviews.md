@@ -49,7 +49,8 @@ base's branch now (`GET /compare`, #778: GitHub's `behind` needs branch protecti
 plan's private repositories lack), its Actions runs, last the policies' `deny_merge`), then merges
 as the App at the reviewed head (`PUT /pulls/{n}/merge` with `sha`) or comments why not. The
 decision is `review-decide.mjs`'s. Behind its base and nothing else in the way (`mergeRefusal()`'s
-`behind`), with `review.update_branch` (on by default) and `merge_wait` above 0, `decide()` updates
+`behind`, its last refusal: after the reviewed head's failed runs, its state and `deny_merge`; with
+its runs going, after `deny_merge` only, the state then judged on the new head), with `review.update_branch` (on by default) and `merge_wait` above 0, `decide()` updates
 the branch first (`review-update.mjs`, #1154): `startUpdate()` sends `PUT /pulls/{n}/update-branch`
 with `expected_head_sha` (a merge; GitHub refuses a conflict) and saves `waiting.updating` ({ from,
 base, files: a digest of the changed files' names, runs: how many Actions runs the old head had });

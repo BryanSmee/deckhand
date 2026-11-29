@@ -499,7 +499,9 @@ it, and it is still one decision per pull request.
 
 On a busy repository another pull request often merges while the review or CI runs, leaving the
 branch behind its base. When that is all that stands in the way (every other gate passed, or only
-Actions runs are still going), Deckhand updates the branch itself: `PUT /pulls/{n}/update-branch`
+Actions runs are still going), Deckhand updates the branch itself. With runs still going on the
+reviewed commit, the policies are asked first, but `mergeable_state` (which those runs leave
+`unstable` or `blocked`) is only judged on the updated head: `PUT /pulls/{n}/update-branch`
 with the App's token and the reviewed commit as `expected_head_sha`. That is a merge of the base
 into the branch, never a rebase; GitHub only makes it without a conflict. No second review runs:
 the code the review read is the same, only the base moved. Instead the new head is accepted as

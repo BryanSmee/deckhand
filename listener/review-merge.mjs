@@ -241,21 +241,23 @@ export async function mergeRefusal(
   if (ci === "none" && expectRuns) {
     return { why: `no GitHub Actions run on ${short(sha)} has started yet`, pending: true };
   }
-  // Not yet rather than no: the caller waits for them (autoMerge()), or updates the branch first.
-  if (ci === "running" && behindWhy) return behindWhy;
-  if (ci === "running") {
+  // Not yet rather than no: the caller waits for them (autoMerge()). Behind as well, the policies
+  // are asked first, then the branch updated: the new head's runs replace these, and
+  // `mergeable_state`, which runs going leave `unstable` or `blocked`, is judged on it.
+  const runsGoing = ci === "running" && !!behindWhy;
+  if (ci === "running" && !behindWhy) {
     return {
       why: `${going.length} GitHub Actions run${going.length > 1 ? "s" : ""} on ${short(sha)} ha${going.length > 1 ? "ve" : "s"}n't finished`,
       pending: true,
     };
   }
   // Every Actions run passed: what GitHub still counts is a check or status the App can't read.
-  if (state === "unstable") {
+  if (state === "unstable" && !runsGoing) {
     return {
       why: `a check or commit status on ${short(sha)} that isn't a GitHub Actions run is pending or failing (\`mergeable_state: unstable\`, every Actions run on it passed)`,
     };
   }
-  if (state !== "clean" && !(state === "behind" && behindWhy)) return notClean;
+  if (state !== "clean" && !runsGoing && !(state === "behind" && behindWhy)) return notClean;
   if (policies) {
     const input = async () => {
       const found = await getJson(github, repo, `/repos/${repo}/issues/${issue}`, [404, 410]);
@@ -284,7 +286,7 @@ export async function mergeRefusal(
       passed("Repository visibility"),
       passed(`Merge method ${method} allowed`),
       passed("No trusted file changed"),
-      passed("Cleanly mergeable"),
+      passed(runsGoing ? "Mergeable, judged on the update" : "Cleanly mergeable"),
       passed(
         behindWhy
           ? `Behind ${base} by ${behind}, to update`
@@ -292,7 +294,7 @@ export async function mergeRefusal(
             ? `Updated with ${base} (${short(updates.at(-1))})`
             : `Up to date with ${base}`,
       ),
-      passed("Checks green"),
+      passed(runsGoing ? "Checks going, run again on the update" : "Checks green"),
     ];
     const ref = info.default_branch || "main";
     const denied = await policies.deny("deny_merge", repo, ref, input, { gates: checked });

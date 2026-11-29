@@ -13,9 +13,9 @@ import { actionsRuns, MERGEABLE_WAIT_MS } from "./review-merge.mjs";
 import { short } from "./review-texts.mjs";
 
 // GitHub merges the base in after it answered (202): the pull request's head asked again this
-// often, this many times, before the wait goes on until the next decision (tick(), the update's
-// `synchronize`).
-const UPDATE_TRIES = 4;
+// often, this many times, right after the update was asked for; then the wait goes on, one read
+// per later decision (tick(), the update's `synchronize`).
+export const UPDATE_TRIES = 4;
 
 // The files pull request `number` changes, as a digest of their names (a rename's two): what the
 // update must leave as it was, kept in the store without the list itself.
@@ -68,7 +68,8 @@ export async function startUpdate(github, { repo, number, sha, base, files = nul
 // The pull request's head once GitHub made the update `updating` asked for (startUpdate()) →
 // { head } when it is that update (ownUpdate()), { pending } while the head is still the one it
 // updated, { why } for any other head, { why, closed } for a pull request closed meanwhile.
-export async function updatedHead(github, { repo, number, updating, sleep }) {
+// `tries`: how many reads (UPDATE_TRIES right after the update was asked for, else one).
+export async function updatedHead(github, { repo, number, updating, sleep, tries = 1 }) {
   for (let i = 1; ; i++) {
     const pr = await getJson(github, repo, `/repos/${repo}/pulls/${number}`, [404]);
     if (!pr) return { why: "the pull request can't be read" };
@@ -78,7 +79,7 @@ export async function updatedHead(github, { repo, number, updating, sleep }) {
       const why = await ownUpdate(github, { repo, number, head, updating });
       return why ? { why } : { head };
     }
-    if (i >= UPDATE_TRIES) return { pending: true };
+    if (i >= tries) return { pending: true };
     await sleep(MERGEABLE_WAIT_MS);
   }
 }

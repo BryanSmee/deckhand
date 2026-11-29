@@ -8,7 +8,7 @@ import { passed } from "./policies.mjs";
 import { mergeBlockers, mergeRefusal, MAX_UPDATES } from "./review-merge.mjs";
 import { fixesOf } from "./review-loop.mjs";
 import { afterFixes, blockingWhat, mergedText, notMergedText, short } from "./review-texts.mjs";
-import { startUpdate, updatedHead } from "./review-update.mjs";
+import { startUpdate, UPDATE_TRIES, updatedHead } from "./review-update.mjs";
 
 // `waiting` once GitHub made its update (`updating`), at `head`: the reviewed code from now on,
 // its CI waited for. `reviewed`: the commit the review read, kept through every update.
@@ -97,8 +97,9 @@ export function createMergeDecision(ctx) {
   // branch behind its base only: updated (startUpdate()), then waited for the same way. `again`: a
   // decision after waiting (recheck()), with `waiting` still saved until it decides, so a
   // listener stopped meanwhile asks again: a pull request closed or merged since is dropped
-  // quietly, and GitHub failing to answer waits for the next try.
-  async function decide(key, repo, number, mode, waiting, again = false) {
+  // quietly, and GitHub failing to answer waits for the next try. `tries`: how many times the
+  // head is read for a pending update (UPDATE_TRIES right after asking for it, else once).
+  async function decide(key, repo, number, mode, waiting, again = false, tries = 1) {
     const { settings, grant } = mode;
     const { review, allowed } = waiting;
     // A wait saved before the rounds has `fixed`.
@@ -133,6 +134,7 @@ export function createMergeDecision(ctx) {
           number,
           updating: waiting.updating,
           sleep,
+          tries,
         });
         const { base } = waiting.updating;
         if (found.pending) {
@@ -186,7 +188,7 @@ export function createMergeDecision(ctx) {
         // `review.merge_wait` counts again from here: the new head's CI only starts now.
         waiting = { ...waiting, since: now(), updating: started.updating };
         wait(`behind ${gate.base} by ${gate.behind}, updating its branch (${updates + 1})`);
-        return decide(key, repo, number, mode, waiting, again);
+        return decide(key, repo, number, mode, waiting, again, UPDATE_TRIES);
       }
       if (gate.pending) {
         if (inTime()) return wait(`waiting for its checks, ${gate.why}`);

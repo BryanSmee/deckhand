@@ -111,8 +111,20 @@ test("update: only for a branch it would merge: a failed run or deny_merge on th
   await denied.settle();
   assert.equal(denied.updates().length, 0);
   assert.match(denied.replies[0].text, /`deny_merge`\): `a human merges this one`/);
-  // Its runs still going: updated rather than waited for, the new head's runs deciding.
-  const going = setup(t, { behind: 1, update: {}, runs: GOING, runsOf: { "sha-2": PASSED } });
+  // Its runs still going: the policies are asked before the update all the same.
+  const deniedGoing = setup(t, { behind: 1, update: {}, runs: GOING, policies: policy.engine });
+  await deniedGoing.settle();
+  assert.equal(deniedGoing.updates().length, 0);
+  assert.match(deniedGoing.replies[0].text, /`deny_merge`\): `a human merges this one`/);
+  // Its runs still going (`unstable` meanwhile): updated rather than waited for, the new head's
+  // runs and state deciding.
+  const going = setup(t, {
+    behind: 1,
+    update: {},
+    runs: GOING,
+    runsOf: { "sha-2": PASSED },
+    pulls: [{ mergeable_state: "unstable" }, { mergeable_state: "unstable" }, {}],
+  });
   await going.settle();
   assert.equal(going.updates().length, 1);
   assert.deepEqual(
